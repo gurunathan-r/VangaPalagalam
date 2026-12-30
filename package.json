@@ -1,0 +1,19 @@
+{
+  "name": "linden-city",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "start": "node server/city.mjs",
+    "start:https": "node server/city.mjs --https"
+  },
+  "dependencies": {
+    "three": "0.180.0",
+    "ws": "file:vendor/ws-8.18.3.tgz"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "8.0.13"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server/reports.jsonl
+server/bans.txt
+server/residents.json*
+server/.lan-tls/
+public/movies/operation-mole.mp4
+public/music/concert-sub.mp3
+public/music/visual-uday-mashup-2026.mp3

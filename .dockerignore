@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+.env*
+server/.lan-tls
+server/residents.json*
+server/*.txt
+server/*.jsonl
+*.html
+!index.html

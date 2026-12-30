@@ -1,0 +1,32 @@
+{
+  "name": "Guest House",
+  "kind": "guest",
+  "status": "UNVERIFIED",
+  "rooms": [
+    {
+      "name": "Template room",
+      "x": 0,
+      "z": 0,
+      "w": 14,
+      "d": 12
+    }
+  ],
+  "objects": [
+    {
+      "name": "Reception desk",
+      "x": -3,
+      "z": -2,
+      "w": 2,
+      "h": 0.9,
+      "d": 1
+    },
+    {
+      "name": "Bench",
+      "x": 0,
+      "z": 2,
+      "w": 2,
+      "h": 0.48,
+      "d": 0.7
+    }
+  ]
+}

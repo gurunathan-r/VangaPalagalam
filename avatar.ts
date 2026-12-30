@@ -1,0 +1,216 @@
+import {compaBottle} from './compa';
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+
+const wardrobes=[
+ {outfit:['tshirt_jeans','formal_suit','hoodie_joggers','kurta_pyjama','shirt_shorts'],hair:['crew_cut','side_part','spiky','mohawk','man_bun'],footwear:['sneaker','oxford','boot','loafer','sandal'],glasses:['none','rectangle','thick_square','aviator','round','sport_shades']},
+ {outfit:['aline_dress','evening_gown','office_wear','top_jeans','kurti_leggings'],hair:['long_straight','bob','ponytail','top_bun','pigtails'],footwear:['flat','heel','boot','sneaker','sandal'],glasses:['none','cat_eye','round_gold','oversized_shades','slim_oval','hexagon']}
+];
+export const options={
+ body:['Boy','Girl'],head:['Oval','Round','Square','Long','Diamond'],...wardrobes[0],
+ skin:['#be805c','#edc19d','#9b6044','#744834','#dba57f'],shirt:['#147865','#d56d4d','#426ead','#dbad45','#835987'],pants:['#263f53','#735941','#54674c','#66556e','#959799'],shoes:['#fff0cc','#383b40','#ab523a','#397870','#5365a8']
+};
+export type Style=Record<keyof typeof options,number>;
+export const initial:Style={body:0,head:0,outfit:0,footwear:0,glasses:0,hair:0,skin:0,shirt:0,pants:0,shoes:0};
+export function styleLabels(key:keyof Style,body:number){
+ const values=(wardrobes[body] as Record<string,string[]>)[key]||options[key];
+ return values.map(v=>v.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()))
+}
+const loader=new GLTFLoader();
+const models=await Promise.all(['male','female'].map(sex=>{
+ const path='/models/residents/'+sex+'.glb';
+ return loader.loadAsync(window.LINDEN?.files[path]||path)
+}));
+const moves:Record<string,string>={
+ Stand:'idle',Wave:'wave',Dance:'dance_bounce',Clap:'clap',Point:'point',Salute:'salute',Cheer:'cheer',
+ Shuffle:'dance_side_step','Kuthu step':'dance_bounce','Disco point':'dance_disco','Running man':'sprint',
+ 'Bhangra bounce':'dance_raise_roof',Twist:'dance_twist',Charleston:'dance_jacks',Robot:'dance_robot',
+ 'Heel tap':'dance_side_step','Arm wave':'dance_wave_arms',Floss:'dance_floss',Spin:'dance_spin',
+ Bow:'bow',Shrug:'shrug',Facepalm:'facepalm'
+};
+export function releaseAvatar(group:T.Group){
+ group.userData.mixer?.stopAllAction();
+ group.userData.mixer?.uncacheRoot(group);
+ group.userData.skeleton?.dispose();
+ group.traverse(o=>{
+  if(o instanceof T.Mesh&&!o.userData.sharedBottle){
+   if(!(o instanceof T.SkinnedMesh))o.geometry.dispose();
+   o.material.dispose()
+  }
+ });
+ group.clear()
+}
+export function dress(group:T.Group,s:Style){
+ const old=group.userData.joints;
+ const bat=old?.grip.visible??false,popcorn=old?.popcorn.visible??false;
+ releaseAvatar(group);
+ const model=models[s.body],wardrobe=wardrobes[s.body];
+ const selected=new Set(['body','outfit_'+wardrobe.outfit[s.outfit],'shoes_'+wardrobe.footwear[s.footwear],
+  'hair_'+wardrobe.hair[s.hair],'glasses_'+wardrobe.glasses[s.glasses]]);
+ const root=model.scene.getObjectByName('hips')!.clone(true);group.add(root);
+ const bone=(name:string)=>root.getObjectByName(name) as T.Bone;
+ const source=(model.scene.getObjectByName('body_2') as T.SkinnedMesh);
+ const skeleton=new T.Skeleton(source.skeleton.bones.map(b=>bone(b.name)),source.skeleton.boneInverses);
+ const skin=(source.material as T.MeshStandardMaterial).color;
+ for(const original of model.scene.children){
+  if(!(original instanceof T.SkinnedMesh)||!selected.has(original.name.replace(/_\d+$/,'')))continue;
+  const mesh=original.clone(false);
+  const material=mesh.material=original.material.clone();
+  // Clip covered skin in bind space, so the cut follows the leg through each stride.
+  if(s.body===1&&(mesh.name==='body_6'||mesh.name==='body_11')){
+   const hem=[.5225,.076,.494,.095,.095][s.outfit]+.018;
+   material.onBeforeCompile=(shader:T.WebGLProgramParametersWithUniforms)=>{
+    shader.vertexShader='varying float legHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlegHeight=position.y;');
+    shader.fragmentShader='varying float legHeight;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(legHeight>'+hem.toFixed(4)+') discard;')
+   };
+   material.customProgramCacheKey=()=>'leg-hem-'+hem
+  }
+  if(material.color.equals(skin))material.color.set(options.skin[s.skin]);
+  else if(mesh.name.startsWith('outfit_')){
+   mesh.geometry.computeBoundingBox();
+   const bounds=mesh.geometry.boundingBox!;
+   material.color.lerp(new T.Color(bounds.max.y<1.05?options.pants[s.pants]:options.shirt[s.shirt]),.33)
+  }else if(mesh.name.startsWith('shoes_'))material.color.lerp(new T.Color(options.shoes[s.shoes]),.32);
+  mesh.bind(skeleton,original.bindMatrix);mesh.frustumCulled=false;group.add(mesh)
+ }
+ const head=bone('head');
+ const shape=[[1,1],[1.08,.95],[1.09,1],[.95,1.1],[.91,1.03]][s.head];
+ head.scale.set(shape[0],shape[1],1);
+ const rig:Record<string,T.Object3D>={right:bone('upperarm_R'),left:bone('upperarm_L'),handR:bone('hand_R'),handL:bone('hand_L'),foreL:bone('forearm_L'),foreR:bone('forearm_R'),chest:bone('chest'),head};
+ group.userData.joints=rig;group.userData.skeleton=skeleton;
+ group.userData.mixer=new T.AnimationMixer(group);
+ group.userData.clips=Object.fromEntries(model.animations.map(c=>[c.name,c]));
+ group.userData.activeClip='';group.userData.overrides=[];
+ const box=(x:number,y:number,z:number)=>new T.BoxGeometry(x,y,z);
+ const ball=(r:number)=>new T.SphereGeometry(r,12,8);
+ function part(geo:T.BufferGeometry,color:string,x:number,y:number,z:number){
+  const m=new T.Mesh(geo,new T.MeshStandardMaterial({color}));m.position.set(x,y,z);return m
+ }
+ const grip=new T.Group();grip.position.set(0,0,.02);grip.rotation.x=Math.PI/2.8;rig.handR.add(grip);rig.grip=grip;
+ grip.add(part(new T.CylinderGeometry(.025,.033,.22,10),'#503829',0,.07,0));
+ grip.add(part(new T.CylinderGeometry(.066,.032,.50,12),'#bc834a',0,.43,0));
+ const tub=new T.Group();tub.position.set(0,-.06,.04);rig.handR.add(tub);rig.popcorn=tub;
+ tub.add(part(new T.CylinderGeometry(.117,.08,.2,10),'#be3842',0,.06,0));
+ tub.add(part(new T.CylinderGeometry(.12,.115,.028,10),'#fff0cd',0,.15,0));
+ for(let i=0;i<7;i++)tub.add(part(ball(.046),'#ffe4a0',.076*Math.sin(i),.18+.018*Math.cos(i*2),.076*Math.cos(i)));
+ const kernel=part(ball(.027),'#ffe7a1',0,-.045,.035);rig.handL.add(kernel);rig.kernel=kernel;kernel.visible=false;
+ const servings=[
+  part(new T.CylinderGeometry(.055,.055,.24,10),'#d99545',0,0,.05),
+  part(box(.18,.07,.17),'#dfb76c',0,0,.05),
+  part(box(.14,.12,.14),'#aa723f',0,0,.05),
+  part(new T.CylinderGeometry(.075,.06,.13,12),'#b66145',0,0,.05),
+  part(new T.CylinderGeometry(.06,.05,.18,12),'#b8cf69',0,0,.05),
+  compaBottle()
+ ];
+ servings[5].position.set(0,-.09,.025);
+ servings[0].rotation.z=Math.PI/2;
+ for(const serving of servings){rig.handL.add(serving);serving.visible=false}
+ group.userData.servings=servings;
+ grip.visible=bat;tub.visible=popcorn;
+ pose(group,"Stand",0,0,0)
+}
+export function tumble(group:T.Group,backwards=false){
+ if(group.userData.fall&&!backwards)return;
+ group.userData.fall={age:0,backwards}
+}
+export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,airborne=false){
+ const data=group.userData,rig=data.joints;
+ const fall=data.fall;
+ let name=action==='Stand'&&velocity>.25?(velocity>5.7?'sprint':'walk'):moves[action]||'idle';
+ if(airborne)name='jump';
+ if(fall){
+  fall.age+=dt;
+  name=fall.age<.92?(fall.backwards?'fall_backward':'fall_forward'):(fall.backwards?'get_up_from_back':'get_up_from_front')
+ }
+ const clip=data.clips[name] as T.AnimationClip,mixer=data.mixer as T.AnimationMixer;
+ const current=mixer.clipAction(clip);
+ if(data.activeClip!==name){
+  mixer.stopAllAction();current.reset().play();data.activeClip=name
+ }
+ // Re-evaluate the authored bones before layering seat and held-item poses.
+ // Mixer bindings skip unchanged keys, so restore the unmodified previous pose first.
+ const overrides:T.Object3D[]=data.overrides??[];
+ for(const b of overrides)b.quaternion.copy(b.userData.animatedRotation);
+ overrides.length=0;data.overrides=overrides;
+ if(fall)current.time=clip.duration*(fall.age<.92?fall.age/.92:Math.min(.999,(fall.age-.92)/.93));
+ current.timeScale=name==='jump'?clip.duration/.72:1;
+ mixer.update(fall?0:dt);
+ function overlay(b:T.Object3D){
+  if(!overrides.includes(b)){(b.userData.animatedRotation??=new T.Quaternion()).copy(b.quaternion);overrides.push(b)}
+  return b.rotation
+ }
+ group.position.y=data.floorY??0;
+ if(fall){if(fall.age>=1.85)delete data.fall;return}
+ if(airborne){const hips=group.getObjectByName('hips')!;group.position.y+= (data.clips.idle.tracks[0].values[1]-hips.position.y)}
+ if(action==='Sit'){
+  for(const side of ['L','R']){
+   overlay(group.getObjectByName('thigh_'+side)!).x=-Math.PI/2;
+   overlay(group.getObjectByName('shin_'+side)!).x=Math.PI/2
+  }
+  group.position.y=(data.seatHeight??group.position.y+.45)-.86
+ }
+ if(action==='Laugh')overlay(group.getObjectByName('chest')!).x+=.12+.07*Math.sin(t*14);
+ const now=performance.now(),mealAge=now-(data.mealAt??-Infinity),snackAge=now-(data.snackAt??-Infinity);
+ const still=name==='idle'&&(action==='Stand'||action==='Sit')&&!airborne;
+ if(still){
+  const breath=Math.sin(t*1.8),shift=Math.sin(t*.74);
+  overlay(rig.chest).x+=breath*.018;overlay(rig.chest).z+=shift*.024;
+  overlay(rig.head).y+=.065*Math.sin(t*.61);
+  for(const [arm,fore,wrist,side] of [[rig.left,rig.foreL,rig.handL,1],[rig.right,rig.foreR,rig.handR,-1]] as const){
+   overlay(arm).set(-.035+side*shift*.044,side*.035,side*(-.29+.025*breath));
+   overlay(fore).set(-.14-.035*breath,0,-side*.07);
+   overlay(wrist).set(.055,side*.12,side*.04)
+  }
+ }
+ const cafeDrink=data.meal===3||data.meal===4;
+ const eating=mealAge>=0&&mealAge<(cafeDrink?3900:1300);
+ const snacking=rig.popcorn.visible&&snackAge>=0&&snackAge<1300&&!eating;
+ const hasBottle=data.holdingCompa||(eating&&data.meal===5);
+ data.servings.forEach((m:T.Mesh,i:number)=>m.visible=i===5?hasBottle&&(!eating||data.meal===5):eating&&i===data.meal);
+ const smooth=T.MathUtils.smoothstep;
+ const sipAge=cafeDrink?mealAge%1300:mealAge;
+ const raise=eating?smooth(sipAge,0,500)*(1-smooth(sipAge,850,1300)):0;
+ const drinking=eating&&(cafeDrink||data.meal===5);
+ const dip=snacking?smooth(snackAge,0,310)*(1-smooth(snackAge,330,710)):0;
+ const bite=snacking?smooth(snackAge,330,710)*(1-smooth(snackAge,890,1300)):0;
+ rig.kernel.visible=snacking&&snackAge>=295&&snackAge<755;
+ // Aim both arm segments in chest space. The elbow bends outward while the hand reaches its target.
+ function reach(upper:T.Object3D,fore:T.Object3D,hand:T.Object3D,target:T.Vector3,side:number,tilt:number){
+  const dir=target.clone().sub(upper.position),upperLen=fore.position.length(),lowerLen=hand.position.length();
+  const length=T.MathUtils.clamp(dir.length(),.03,upperLen+lowerLen-.001);dir.normalize();
+  const pole=new T.Vector3(side*.7,-1,-.2);pole.addScaledVector(dir,-pole.dot(dir)).normalize();
+  const along=(upperLen**2-lowerLen**2+length**2)/(2*length);
+  const elbow=dir.clone().multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,upperLen**2-along**2)));
+  overlay(upper);upper.quaternion.setFromUnitVectors(fore.position.clone().normalize(),elbow.clone().normalize());
+  const lower=dir.multiplyScalar(length).sub(elbow).applyQuaternion(upper.quaternion.clone().invert()).normalize();
+  overlay(fore);fore.quaternion.setFromUnitVectors(hand.position.clone().normalize(),lower);
+  overlay(hand);hand.quaternion.copy(upper.quaternion).multiply(fore.quaternion).invert()
+   .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),tilt))
+ }
+ if(rig.popcorn.visible)reach(rig.right,rig.foreR,rig.handR,new T.Vector3(-.12,-.15,.24),-1,0);
+ if(hasBottle||eating||snacking){
+  const target=new T.Vector3(.22,-.22,.21);
+  if(snacking)target.lerp(new T.Vector3(-.10,-.025,.28),dip);
+  const tilt=drinking?-1.18*raise:0;
+  const mouth=rig.chest.worldToLocal(rig.head.localToWorld(new T.Vector3(0,.065,.105)));
+  if(drinking)mouth.add(new T.Vector3(0,-.145*Math.cos(tilt),-.145*Math.sin(tilt)-.025));
+  target.lerp(mouth,snacking?bite:raise);
+  reach(rig.left,rig.foreL,rig.handL,target,1,tilt)
+ }
+ const hugAge=now-(data.hugAt??-Infinity);
+ if(velocity>2||airborne)delete data.hugAt;
+ if(data.hugAt!==undefined&&hugAge<2100){
+  const weight=T.MathUtils.smoothstep(hugAge,0,260)*(1-T.MathUtils.smoothstep(hugAge,1750,2100));
+  overlay(rig.left).set(-1.27*weight,-.32*weight,-.24*weight,'YXZ');
+  overlay(rig.right).set(-1.42*weight,.32*weight,.24*weight,'YXZ');
+  return
+ }
+
+ const age=now-(data.swingAt??-Infinity);
+ rig.grip.rotation.x=Math.PI/2.8;
+ if(rig.grip.visible&&age<610){
+  const weight=T.MathUtils.smoothstep(age,0,145)*(1-T.MathUtils.smoothstep(age,335,610));
+  overlay(rig.right).set(-1.45*weight,(1.24-2.48*T.MathUtils.smoothstep(age,145,325))*weight,0,'YXZ');
+  rig.grip.rotation.x+=1.75*weight
+ }
+}
