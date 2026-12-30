@@ -85,10 +85,9 @@ The reserved 4k4za account can broadcast messages, launch fireworks and pause or
 
 Open the city map and pick **Arena train** to reach the platform behind West End Station. Press **E** or tap **Board** while the doors are open. The train waits 30 seconds at each end and runs for 15 seconds through the tunnel. Walk through both coaches with WASD or the joystick. Face a bench and press E to sit, then press E or move to stand. When the doors are open, press E by a doorway or use Get off. Staying aboard takes you back on the next trip. The return service leaves from the same arena platform.
 
-Follow the ramp east, then head toward the numbered tables or the purple Imposter room. Press **E** nearby to join. Unlock the mouse with **L** for menus. Use **Leave game** to stand up. The arena guide expands when clicked.
+Follow the ramp east, then head to one of the three Guess the Imposter rooms. The arena map labels them by capacity: 4, 7, or 10 seats. Press **E** nearby to join. Unlock the mouse with **L** for menus. Use **Leave game** to stand up. The arena guide expands when clicked.
 
-- Balloon Drop has separate tables for 2, 4, 8 and 10. Two seated players can start. On your turn, pull the lever before the 15-second timer expires or the server pulls for you. The last intact balloon wins.
-- Guess the Imposter needs 3–10 players. Discuss your private words in the game panel for two minutes. Vote within 30 seconds. A tie lets the imposter escape. The reveal lasts 12 seconds.
+- Each room needs at least 3 players and runs its own round. Discuss your private words in the game panel for two minutes. Vote within 30 seconds. A tie lets the imposter escape. The reveal lasts 12 seconds.
 
 The existing city server runs the train and all games. Active rounds and passenger positions are temporary. Run `node scripts/rail-test.mjs` for server simulations and `node scripts/rail-assets.mjs` for model and animation checks.
 
@@ -99,3 +98,9 @@ Press P or click **Phone**. Choose **Call** and pick an online player anywhere o
 The camera captures the rendered world without the HUD. Drag the world to frame the shot, select 1× or 2× zoom, then press the shutter to download a watermarked JPEG. The latest 12 shots stay in the phone gallery until reload. No photos are uploaded. Use HTTPS for microphone access and configure ICE_SERVERS with TURN for players behind restrictive networks.
 
 Run `node scripts/phone-test.mjs` to check call acceptance, message isolation and disconnect handling.
+
+## City scooter
+
+On a clear stretch of street, open Phone (P) → Garage → Spawn scooter. Spawning puts you in the driver's seat. Use W/S to accelerate, brake or reverse and A/D to steer. H sounds the horn. A nearby player can press E while stopped to ride on the back. E lets the passenger step off or the driver return the scooter to the garage. Scooters disappear when the driver disconnects.
+
+Run `node scripts/scooter-test.mjs` for the seat, horn and disconnect checks.

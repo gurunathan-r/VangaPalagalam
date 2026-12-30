@@ -1,13 +1,16 @@
+import {ludoAreas,createLudo} from './ludo.mjs';
 import {games,platform,canBoard,nearGame,timetable,benches,doors,inCar} from './route.mjs';
-import {createTable,TURN_MS} from './rules.js';
 import {createImposterGame,PHASE_SECONDS} from './imposterRules.js';
 import {randomInt} from 'node:crypto';
 const random=()=>randomInt(2**32)/2**32;
 export function railService(residents,send,clean,clock=Date.now){
- const rooms=games.map(({size})=>({game:size?createTable(size,random):createImposterGame(random),size,end:0,ready:0}));
+ const rooms=[
+  ...games.map(area=>({...area,game:createImposterGame(random,area.size),end:0})),
+  ...ludoAreas.map(area=>({...area,ludo:true,game:createLudo(()=>randomInt(1,7)),end:0}))
+ ];
  function publish(r,events=[],only=null){
-  const {game,size,end,ready}=r;
-  const visible=size?game.state:game.publicState();
+  const {game,size,end}=r;
+  const visible=game.publicState();
   const state={...visible,seats:visible.seats.map((seat,i)=>{
    const owner=residents.get(game.state.seats[i]?.id)?.p;
    return owner&&seat?{...seat,style:{...owner.style},admin:owner.admin===true}:seat
@@ -15,7 +18,7 @@ export function railService(residents,send,clean,clock=Date.now){
   for(const {p,socket} of residents.values()){
    if(p.space!=='hall'||only&&p!==only)continue;
    const seat=game.state.seats.findIndex(s=>s?.id===p.id);
-   send(socket,'game',{size,state,events,seat,end,ready,time:clock(),snapshot:!!only,word:size?null:game.wordFor(p.id)})
+   send(socket,'game',{size,ludo:r.ludo,name:r.name,state,events,seat,end,time:clock(),snapshot:!!only,word:game.wordFor(p.id)})
   }
  }
  function change(r,fn,p){
@@ -23,10 +26,11 @@ export function railService(residents,send,clean,clock=Date.now){
   const result=fn()??{};
   if(result.error){if(p)send(residents.get(p.id).socket,'notice',result.error);return}
   const phase=r.game.state.phase,events=result.events??[],now=clock();
-  if(phase!==before||events.some(e=>e.type==='turn')){
-   const delay=events.some(e=>e.type==='eliminated')?5400:events.some(e=>e.type==='spin')?1900:1500;
-   r.ready=phase==='playing'?now+delay:0;
-   r.end=phase==='playing'?r.ready+TURN_MS:phase==='finished'?now+7500:PHASE_SECONDS[phase]?now+1000*PHASE_SECONDS[phase]:0
+  if(r.ludo){
+   const seconds={roll:30,move:30,pass:2}[phase];
+   r.end=seconds?now+seconds*1000:0;
+  }else if(phase!==before||events.some(e=>e.type==='turn')){
+   r.end=PHASE_SECONDS[phase]?now+1000*PHASE_SECONDS[phase]:0
   }
   publish(r,events)
  }
@@ -35,10 +39,10 @@ export function railService(residents,send,clean,clock=Date.now){
   if(!r)return;
   r.last?.delete(p.id);delete p.game;change(r,()=>r.game.leave(p.id))
  }
- function move(p,space,x,z){
+ function move(p,space,x,z,teleport=false){
   Object.assign(p,{space,x,z,lift:0,item:'hand',action:'Stand',entry:(p.entry||0)+1,hit:null,landedHit:null});
   const {socket}=residents.get(p.id);
-  send(socket,'rail-stop',{space,x,z,time:clock()});
+  send(socket,'rail-stop',{space,x,z,time:clock(),teleport});
   if(space==='hall')rooms.forEach(r=>publish(r,[],p))
  }
  function arrive(p,where){
@@ -56,7 +60,7 @@ export function railService(residents,send,clean,clock=Date.now){
 
   for(const r of rooms)if(r.end&&r.end<=now){
    const g=r.game;
-   change(r,()=>!r.size?g.advance():g.state.phase==='finished'?g.reset():g.pull(g.state.seats[g.state.turn].id))
+   change(r,()=>g.advance())
   }
  }
  function request(p,d){
@@ -92,20 +96,24 @@ export function railService(residents,send,clean,clock=Date.now){
   if(!r)return;
   const g=r.game;
   if(d.action==='join'){
-   if(p.game!=null||!nearGame(games[rooms.indexOf(r)],p.x,p.z))return notice('Move closer to the game.');
-   const result=g.join(p.id,p.nick);
+   if(p.game!=null||!nearGame(r,p.x,p.z))return notice('Move closer to the game.');
+   const result=g.join(p.id,p.nick)??{};
    if(result.error)return notice(result.error);
    p.game=r.size;publish(r,result.events);return
   }
   if(p.game!==r.size)return;
   if(d.action==='leave')leave(p);
   if(d.action==='start')change(r,()=>g.start(p.id),p);
-  if(d.action==='pull'&&r.size&&now>=r.ready)change(r,()=>g.pull(p.id),p);
-  if(!r.size&&d.action==='vote')change(r,()=>g.vote(p.id,d.seat),p);
-  if(!r.size&&g.state.phase==='discuss'&&d.action==='say'&&typeof d.text==='string'&&now-(r.last?.get(p.id)??0)>600){
+  if(r.ludo){
+   if(d.action==='roll')change(r,()=>g.roll(p.id),p);
+   if(d.action==='move')change(r,()=>g.move(p.id,d.token),p);
+   return;
+  }
+  if(d.action==='vote')change(r,()=>g.vote(p.id,d.seat),p);
+  if(g.state.phase==='discuss'&&d.action==='say'&&typeof d.text==='string'&&now-(r.last?.get(p.id)??0)>600){
    r.last??=new Map();r.last.set(p.id,now);
    const text=clean(d.text);
-   if(text)for(const other of residents.values())if(other.p.game===0)send(other.socket,'discussion',{name:p.nick,text,seat:g.seatOf(p.id)})
+   if(text)for(const other of residents.values())if(other.p.game===r.size)send(other.socket,'discussion',{size:r.size,name:p.nick,text,seat:g.seatOf(p.id)})
   }
  }
  function walk(p,data){
@@ -117,5 +125,7 @@ export function railService(residents,send,clean,clock=Date.now){
   }
   p.lift=0
  }
- return {tick,request,leave,walk}
+ return {tick,request,leave,walk,teleport(p,space,x,z){
+  leave(p);delete p.trainSeat;p.speaking=false;p.speechLevel=0;move(p,space,x,z,true)
+ }}
 }

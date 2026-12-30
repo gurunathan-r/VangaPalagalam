@@ -212,7 +212,7 @@ export function createTheatre() {
 
   let open=0,level=1,clock=0;
   const tint=new THREE.Color(0xa1b7e2),white=new THREE.Color(0xffffff);
-  function update(dt,playing){
+  function update(dt,playing,pulse=0){
     clock+=dt;
     const target=playing ? .025 : 1;
     level+=(target-level)*(1-Math.exp(-dt*1.3));
@@ -223,10 +223,10 @@ export function createTheatre() {
       c.position.x=(i?1:-1)*(half*squash+open*(SW/2+.05));
     });
     hemi.intensity = 0.08 + level * 0.5;
-    house.forEach(l => (l.intensity = level * 260));
-    sconces.forEach(l => (l.intensity = 0.8 + level * 8));
-    sconceMat.color.set(0xffd9a0).multiplyScalar(0.18 + level * 1.2);
-    downMat.color.set(0xfff0d8).multiplyScalar(0.03 + level * 1.4);
+    house.forEach(l => (l.intensity = level * 260 + pulse * 85));
+    sconces.forEach(l => (l.intensity = 0.8 + level * 8 + pulse * 12));
+    sconceMat.color.set(0xffd9a0).multiplyScalar(0.18 + level * 1.2 + pulse * 2);
+    downMat.color.set(0xfff0d8).multiplyScalar(0.03 + level * 1.4 + pulse * 1.8);
     stepMat.color.set(0xffb347).multiplyScalar(2.2 - level);
 
     const flicker = 0.96 + Math.random() * 0.04;

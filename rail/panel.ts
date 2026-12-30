@@ -1,3 +1,4 @@
+import {ludoColors} from './ludo';
 export function panel(send:Function){
  const root=document.createElement('section');
  root.id='rail-game';root.hidden=true;document.body.append(root);
@@ -12,7 +13,6 @@ export function panel(send:Function){
  function button(label:string,fn:()=>void){
   const b=document.createElement('button');b.textContent=label;b.onclick=fn;actions.append(b);return b
  }
- let pull:HTMLButtonElement|undefined;
  let revealAt=0;
  function reveal(){
   revealAt=0;root.hidden=!current;
@@ -24,30 +24,44 @@ export function panel(send:Function){
    if(m.seat<0){if(current?.size===m.size)close();return}
    if(!current&&document.pointerLockElement)document.exitPointerLock();
    document.body.classList.add('playing-rail-game');
-   if(!m.size&&m.state.phase==='reveal'&&current?.state.phase!=='reveal'){
+   if(m.ludo){
+    current=m;reveal();actions.replaceChildren();form.hidden=chat.hidden=true;
+    const {state,seat}=m;
+    const yours=state.turn===seat;
+    title.textContent=m.name+' · '+state.seats.filter(Boolean).length+'/4';
+    const roster=state.seats.flatMap((p:any,i:number)=>p?[ludoColors[i]+' · '+p.name]:[]).join(' / ');
+    let status='';
+    if(state.phase==='waiting'||state.phase==='finished'){
+     status=state.phase==='finished'?state.seats[state.winner]?.name+' wins!':'Roll a six to enter. Reach home with all four tokens.';
+     button(state.phase==='finished'?'Play again':'Start game',()=>act('start')).disabled=state.seats.filter(Boolean).length<2;
+    }else{
+     status=(yours?'Your turn':state.seats[state.turn]?.name+'’s turn')+(state.die?' · Rolled '+state.die:'');
+     if(state.phase==='pass')status+=' · No legal move';
+     if(yours&&state.phase==='roll')button('Roll dice',()=>act('roll'));
+     if(yours&&state.phase==='move')for(const token of state.legal){
+      const step=state.seats[seat].tokens[token];
+      button('Token '+(token+1)+(step<0?' · Enter board':''),()=>act('move',{token}));
+     }
+    }
+    info.textContent=roster+'\n'+status;
+    button('Leave game',()=>act('leave'));
+    return;
+   }
+   if(m.state.phase==='reveal'&&current?.state.phase!=='reveal'){
     revealAt=performance.now()+2400;
     document.body.classList.add('table-cut')
    }
-   current=m;root.hidden=false;actions.replaceChildren();pull=undefined;
+   current=m;root.hidden=false;actions.replaceChildren();
    const {state:s,size,seat}=m,players=s.seats.filter(Boolean);
-   if(size&&m.events.some((event:any)=>event.type==='pulled')){
-    revealAt=performance.now()+(m.events.some((event:any)=>event.type==='eliminated')?3400:1200);
-    document.body.classList.add('table-cut')
-   }
    if(s.phase==='waiting')reveal();
    root.hidden=!!revealAt;
-   title.textContent=size?'Balloon Drop · '+players.length+'/'+size:'Guess the Imposter · '+players.length+'/10';
-   form.hidden=!!size||s.phase!=='discuss';
-   chat.hidden=!!size||!['discuss','vote'].includes(s.phase);
+   title.textContent='Guess the Imposter · '+players.length+'/'+size;
+   form.hidden=s.phase!=='discuss';
+   chat.hidden=!['discuss','vote'].includes(s.phase);
    if(s.phase==='waiting'){
     chat.replaceChildren();
-    info.textContent=players.map((p:any)=>p.name).join(' · ')+'\n'+(size?'Take turns pulling the lever. Last balloon wins.':'Give clues, then vote for the odd word.');
-    button('Start · '+(size?2:3)+'+ players',()=>act('start')).disabled=players.length<(size?2:3)
-   }else if(size){
-    const turn=s.seats[s.turn];
-    info.textContent=s.phase==='finished'?(s.winnerName??'Nobody')+' wins!':
-     (s.seats[seat]?.alive?'':'Balloon popped! · ')+(seat===s.turn?'Your turn':turn.name+' to pull')+' · '+players.filter((p:any)=>p.alive).length+' left\n'+players.filter((p:any)=>p.alive).map((p:any)=>p.name).join(' · ');
-    if(seat===s.turn){pull=button('Pull lever',()=>act('pull'));pull.disabled=true}
+    info.textContent=players.map((p:any)=>p.name).join(' · ')+'\nGive clues, then vote for the imposter.';
+    button('Start · 3+ players',()=>act('start')).disabled=players.length<3
    }else if(s.phase==='reveal'){
     const r=s.result;info.textContent=r.name+(r.caught?' was caught!':' escaped!')+'\nGroup · '+r.words.crew+' / Imposter · '+r.words.imposter
    }else{
@@ -61,7 +75,6 @@ export function panel(send:Function){
    if(revealAt&&performance.now()>=revealAt)reveal();
    const text=current.end?' · '+Math.max(0,Math.ceil((current.end-now)/1000))+'s':'';
    if(clock.textContent!==text)clock.textContent=text;
-   if(pull)pull.disabled=now<current.ready
   },
   chat(m:any){const line=document.createElement('div');line.textContent=m.name+' · '+m.text;chat.append(line);chat.scrollTop=chat.scrollHeight}
  }

@@ -1,7 +1,9 @@
+import {themedWordPairs} from './imposterWords.js';
 // Guess the Imposter: pure rules. Words and the imposter's seat never leave the server until the reveal.
 export const MIN_PLAYERS = 3, MAX_PLAYERS = 10;
 export const PHASE_SECONDS = { discuss: 120, vote: 30, reveal: 12 };
 export const WORD_PAIRS = [
+  ...themedWordPairs,
   ['Tea', 'Coffee'], ['Train', 'Bus'], ['Mango', 'Papaya'], ['Cricket', 'Baseball'], ['Beach', 'Desert'],
   ['Doctor', 'Nurse'], ['Guitar', 'Violin'], ['Lion', 'Tiger'], ['Pizza', 'Burger'], ['Rain', 'Snow'],
   ['Library', 'Bookshop'], ['Pencil', 'Pen'], ['Moon', 'Sun'], ['Laptop', 'Tablet'], ['River', 'Lake'],
@@ -10,8 +12,9 @@ export const WORD_PAIRS = [
   ['Pillow', 'Cushion'], ['Jungle', 'Garden'], ['Watch', 'Clock'], ['Juice', 'Milkshake'], ['Police', 'Army'], ['Kite', 'Balloon'],
 ];
 
-export function createImposterGame(random = Math.random) {
-  const g = { phase: 'waiting', seats: Array(MAX_PLAYERS).fill(null), votes: {}, result: null };
+export function createImposterGame(random = Math.random, capacity = MAX_PLAYERS) {
+  if (!Number.isInteger(capacity) || capacity < MIN_PLAYERS || capacity > MAX_PLAYERS) throw new RangeError('imposter room capacity must be 3–10');
+  const g = { phase: 'waiting', seats: Array(capacity).fill(null), votes: {}, result: null };
   let words = null, imposter = -1, lastPair = -1; // secret
   const seatOf = id => g.seats.findIndex(p => p?.id === id);
   const seated = () => g.seats.map((p, i) => (p ? i : -1)).filter(i => i >= 0);

@@ -1,7 +1,7 @@
 export const games=[
- {size:2,x:-26,z:6,r:3},{size:4,x:-10,z:6,r:3.5},
- {size:8,x:8,z:6,r:4.5},{size:10,x:28,z:6,r:5},
- {size:0,x:8,z:-10,r:5.5}
+ {size:4,x:-25,z:-7,r:6.5},
+ {size:7,x:0,z:-7,r:6.5},
+ {size:10,x:25,z:-7,r:6.5}
 ];
 export const platform={street:{x:-64,z:32},hall:{x:-24,z:-16}};
 export function canBoard(space,x,z){

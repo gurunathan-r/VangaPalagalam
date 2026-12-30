@@ -23,9 +23,23 @@ try{
  assert.ok(!await rotated.login({nick,password}));
  assert.equal(await rotated.login({nick,password:process.env.ADMIN_PASSWORD}),nick);
  assert.equal(rotated.stock.get(nick).coins,1);
+ assert.equal(rotated.buyCoffee.run(nick).changes,1);
+ assert.equal(rotated.buyCoffee.run(nick).changes,0);
+ assert.equal(rotated.stock.get(nick).coins,0);
  assert.equal(rotated.board.all()[0].ms,60000);
  delete process.env.ADMIN_PASSWORD;
  const reopened=accounts(path);
+ assert.equal(reopened.stock.get(nick).coffees,1);
+ assert.equal(reopened.drinkCoffee.run(nick).changes,1);
+ const resumed=accounts(path);
+ assert.equal(resumed.stock.get(nick).coffeeSips,1);
+ for(let i=1;i<5;i++){
+  assert.equal(resumed.stock.get(nick).coffees,1);
+  assert.equal(resumed.drinkCoffee.run(nick).changes,1)
+ }
+ assert.equal(resumed.stock.get(nick).coffeeSips,0);
+ assert.equal(resumed.stock.get(nick).coffees,0);
+ assert.equal(resumed.drinkCoffee.run(nick).changes,0);
  assert.equal(await reopened.login({nick:'player',password}),'Player');
  console.log('Reserved name, login, password rotation and saved progress passed')
 }finally{rmSync(dir,{recursive:true,force:true})}

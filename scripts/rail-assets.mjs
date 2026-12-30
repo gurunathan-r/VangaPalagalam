@@ -3,24 +3,38 @@ import {railFloor,railBlocked,trainBody,insideTrain} from '../server/rail/geomet
 import {canBoard,timetable,exterior,portal,tunnelLength,cycle} from '../server/rail/route.mjs';
 import {readFileSync} from 'node:fs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createTableAnimator} from '../rail/tableAnimator.js';
+import {ludoView} from '../rail/ludo.ts';
 import {createImposterAnimator} from '../rail/imposterAnimator.js';
 import {trainModel} from '../rail/station.js';
 import * as T from 'three';
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async()=>({width:1,height:1});
-globalThis.document={createElement:()=>({getContext:()=>({fillRect(){},fillText(){}})})};
+globalThis.document={createElement:()=>({getContext:()=>({fillRect(){},fillText(){},beginPath(){},arc(){},fill(){}})})};
 const load=name=>new GLTFLoader().parseAsync(Uint8Array.from(readFileSync('public/models/rail/'+name+'.glb')).buffer,'');
 const player=await load('player');
-for(const size of [2,4,8,10,0]){
- const model=await load(size?'table_'+size:'imposter_room');
- const anim=size?createTableAnimator(model):createImposterAnimator(model);
- console.log(size,new T.Box3().setFromObject(model.scene).getSize(new T.Vector3()).toArray());
- for(let i=0;i<(size||10);i++)anim.addPlayer(i,{scene:player.scene.clone(),animations:player.animations});
- if(size)anim.handle([{type:'spin'},{type:'turn',seat:0},{type:'pulled',seat:0,chamber:1},{type:'eliminated',seat:0},{type:'winner',seat:1},{type:'reset'}]);
- else for(const phase of ['discuss','vote','reveal','waiting']){anim.apply({state:{phase,seats:Array(10).fill({name:'player'}),voted:[1],result:{imposter:0,name:'player'}}});anim.update(.1)}
- for(let i=0;i<100;i++)anim.update(.1)
+for(const size of [4,7,10]){
+ const model=await load('imposter_room');
+ const anim=createImposterAnimator(model,size);
+ for(let i=0;i<size;i++)anim.addPlayer(i,{scene:player.scene.clone(),animations:player.animations});
+ for(const phase of ['discuss','vote','reveal','waiting']){
+  anim.apply({state:{phase,seats:Array(size).fill({name:'player'}),voted:[1],result:{imposter:0,name:'player'}}});
+  anim.update(.1);
+ }
 }
+const ludo=await load('ludo-arena');
+const view=ludoView(ludo.scene);
+const camera=new T.PerspectiveCamera();
+const seats=[{tokens:[0,-1,-1,-1]},null,null,null];
+view.apply({state:{seats,phase:'move',cue:{type:'roll',serial:1,die:6}}});
+view.update(.1);assert(view.frame(camera,1.6,false));
+const diceShot=camera.position.clone();
+seats[0].tokens[0]=4;
+view.apply({state:{seats,phase:'roll',cue:{type:'move',serial:2,color:0,token:0,from:0,to:4}}});
+view.update(.5);assert(view.frame(camera,1.6,false));
+assert(camera.position.distanceTo(diceShot)>1);
+assert(ludo.scene.getObjectByName('Token_0_0').position.length()>.1);
+assert(view.frame(camera,1.6,true));assert(camera.position.y>10);
+console.log('Ludo token animation, dice and move camera cuts, and reduced motion passed');
 for(const name of ['train','train_station','arena','tunnel','station_board','track_straight']){
  const model=await load(name);
  if(name.startsWith('train')){

@@ -1,7 +1,7 @@
 type Player={id:string,nick:string,space:string,quiet:boolean};
 import {defaults,shapes,durations} from './server/show.mjs';
 type Settings=typeof defaults;
-const switches=['autoFireworks','stage','club','stageLights','clubLights','stageLasers','clubLasers','stageChill','clubChill','disco','floor','snow','strobe','clubStrobe'] as const;
+const switches=['domeLasers','movieCues','autoFireworks','stage','club','stageLights','clubLights','stageLasers','clubLasers','stageChill','clubChill','disco','floor','snow','strobe','clubStrobe'] as const;
 export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
  const get=<T extends HTMLElement=HTMLButtonElement>(id:string)=>document.getElementById(id) as T;
  const panel=get('controls'),launch=get('admin'),roster=get<HTMLSelectElement>('admin-player');
@@ -16,7 +16,7 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
   cancel();
   const player=selected();
   get('admin-quiet').textContent=player?.quiet?'Restore room chat':'Mute room chat';
-  for(const id of ['admin-quiet','admin-kick','admin-note'])get(id).disabled=!player
+  for(const id of ['admin-quiet','admin-kick','admin-note','admin-bring'])get(id).disabled=!player
  }
  function toggle(open:boolean){
   if(launch.hidden||!enabled())return;
@@ -42,6 +42,7 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
   confirmId=p.id;get('admin-kick').textContent='Confirm disconnect';
   setTimeout(()=>{if(confirmId===p.id)cancel()},5000)
  };
+ get('admin-bring').onclick=()=>{const player=selected();if(player)apply({target:player.id,bring:true})};
  get('admin-quiet').onclick=()=>apply({target:roster.value,quiet:!selected()?.quiet});
  get('broadcast').onsubmit=e=>{
   e.preventDefault();
@@ -58,6 +59,9 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
  for(const seconds of durations)duration.add(new Option(seconds+' seconds',String(seconds)));
  duration.value='12';
  const launchShow=(citywide:boolean)=>apply({burst:true,citywide,shape:shape.value,duration:Number(duration.value)});
+ for(const theater of ['papers','lights','sequence','stop']){
+  get('theater-'+theater).onclick=()=>apply({theater})
+ }
  get('burst').onclick=()=>launchShow(true);
  get('stage-burst').onclick=()=>launchShow(false);
  get('stop-burst').onclick=()=>apply({burst:false});

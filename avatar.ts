@@ -33,12 +33,26 @@ export function releaseAvatar(group:T.Group){
  group.userData.mixer?.uncacheRoot(group);
  group.userData.skeleton?.dispose();
  group.traverse(o=>{
+  if(o instanceof T.Sprite)o.material.dispose();
   if(o instanceof T.Mesh&&!o.userData.sharedBottle){
    if(!(o instanceof T.SkinnedMesh))o.geometry.dispose();
    o.material.dispose()
   }
  });
  group.clear()
+}
+let steamMap:T.CanvasTexture|undefined;
+function coffeeSteam(mug:T.Object3D){
+ if(!steamMap){
+  const c=document.createElement('canvas');c.width=c.height=64;
+  const ctx=c.getContext('2d')!,g=ctx.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'#fff');g.addColorStop(1,'#ffffff00');
+  ctx.fillStyle=g;ctx.fillRect(0,0,64,64);steamMap=new T.CanvasTexture(c)
+ }
+ return Array.from({length:6},()=>{
+  const wisp=new T.Sprite(new T.SpriteMaterial({map:steamMap,transparent:true,depthWrite:false}));
+  mug.add(wisp);return wisp
+ })
 }
 export function dress(group:T.Group,s:Style,admin=false){
  if(admin)s=initial;
@@ -59,6 +73,8 @@ export function dress(group:T.Group,s:Style,admin=false){
   if(admin&&/^admin_body_(0|1|6|7|8|11|12|13)$/.test(original.name))continue;
   // Prevent skin showing through the full sleeves, torso and joggers.
   if(!admin&&s.body===0&&s.outfit===2&&/^body_(0|1|7|8|12|13)$/.test(original.name))continue;
+  // The office jacket fully covers these base meshes. Keep the neck and hands.
+  if(!admin&&s.body===1&&wardrobe.outfit[s.outfit]==='office_wear'&&/^body_(1|7|8|12|13)$/.test(original.name))continue;
   const mesh=original.clone(false);
   const material=mesh.material=original.material.clone();
   // Clip covered skin in bind space, so the cut follows the leg through each stride.
@@ -81,7 +97,15 @@ export function dress(group:T.Group,s:Style,admin=false){
  const head=bone('head');
  const shape=[[1,1],[1.08,.95],[1.09,1],[.95,1.1],[.91,1.03]][s.head];
  head.scale.set(shape[0],shape[1],1);
- const rig:Record<string,T.Object3D>={right:bone('upperarm_R'),left:bone('upperarm_L'),handR:bone('hand_R'),handL:bone('hand_L'),foreL:bone('forearm_L'),foreR:bone('forearm_R'),chest:bone('chest'),head};
+ // Keep the lip line attached to the head through emotes and head scaling.
+ const mouth=new T.Mesh(new T.SphereGeometry(1,16,10),new T.MeshBasicMaterial({color:0x431e20}));
+ mouth.name='mouth';
+ const face=s.body===1 ? .95 : 1;
+ mouth.userData.faceScale=face;
+ mouth.position.set(0,.039*face,.092*face);
+ mouth.scale.set(.025*face,.0035*face,.003);
+ head.add(mouth);
+ const rig:Record<string,T.Object3D>={mouth,right:bone('upperarm_R'),left:bone('upperarm_L'),handR:bone('hand_R'),handL:bone('hand_L'),foreL:bone('forearm_L'),foreR:bone('forearm_R'),chest:bone('chest'),head};
  group.userData.joints=rig;group.userData.skeleton=skeleton;
  group.userData.mixer=new T.AnimationMixer(group);
  group.userData.clips=Object.fromEntries(model.animations.map(c=>[c.name,c]));
@@ -103,10 +127,15 @@ export function dress(group:T.Group,s:Style,admin=false){
   part(new T.CylinderGeometry(.055,.055,.24,10),'#d99545',0,0,.05),
   part(box(.18,.07,.17),'#dfb76c',0,0,.05),
   part(box(.14,.12,.14),'#aa723f',0,0,.05),
-  part(new T.CylinderGeometry(.075,.06,.13,12),'#b66145',0,0,.05),
+  part(new T.CylinderGeometry(.073,.058,.13,24),'#f6e4bf',-.074,0,.055),
   part(new T.CylinderGeometry(.06,.05,.18,12),'#b8cf69',0,0,.05),
   compaBottle()
  ];
+ const mug=servings[3];
+ group.userData.steam=coffeeSteam(mug);
+ mug.add(part(new T.CylinderGeometry(.065,.065,.005,24),'#522614',0,.065,0));
+ mug.add(part(new T.CylinderGeometry(.071,.069,.022,24),'#218079',0,.028,0));
+ mug.add(part(new T.TorusGeometry(.036,.009,8,20),'#f6e4bf',.074,0,0));
  servings[5].position.set(0,-.09,.025);
  servings[0].rotation.z=Math.PI/2;
  for(const serving of servings){rig.handL.add(serving);serving.visible=false}
@@ -120,6 +149,12 @@ export function tumble(group:T.Group,backwards=false){
 }
 export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,airborne=false){
  const data=group.userData,rig=data.joints;
+ if(data.scooter){action="Sit";airborne=false}
+ const level=data.speechLevel??0;
+ const open=data.mouthOpen=T.MathUtils.lerp(data.mouthOpen??0,level,1-Math.exp(-dt*(level>(data.mouthOpen??0)?30:16)));
+ const face=rig.mouth.userData.faceScale;
+ rig.mouth.scale.set((.025-.005*open)*face,(.0035+.0125*open)*face,.003);
+ rig.mouth.position.y=(.039-.005*open)*face;
  const fall=data.fall;
  let name=action==='Stand'&&velocity>.25?(velocity>5.7?'sprint':'walk'):moves[action]||'idle';
  if(airborne)name='jump';
@@ -149,10 +184,14 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
  if(airborne){const hips=group.getObjectByName('hips')!;group.position.y+= (data.clips.idle.tracks[0].values[1]-hips.position.y)}
  if(action==='Sit'){
   for(const side of ['L','R']){
-   overlay(group.getObjectByName('thigh_'+side)!).x=-Math.PI/2;
-   overlay(group.getObjectByName('shin_'+side)!).x=Math.PI/2
+   const thigh=overlay(group.getObjectByName('thigh_'+side)!);
+   const riding=!!data.scooter;
+   thigh.x=riding?-1.30:-Math.PI/2;
+   if(riding)thigh.z=(side==='L'?1:-1)*(data.scooter==='driver'?.30:.5);
+   overlay(group.getObjectByName('shin_'+side)!).x=riding?1.3:Math.PI/2
   }
-  group.position.y=(data.seatHeight??group.position.y+.45)-.86
+  if(data.scooter)group.position.y+=data.scooter==='driver'?-.035:-.01;
+  else group.position.y=(data.seatHeight??group.position.y+.45)-.86
  }
  if(action==='Laugh')overlay(group.getObjectByName('chest')!).x+=.12+.07*Math.sin(t*14);
  const now=performance.now(),mealAge=now-(data.mealAt??-Infinity),snackAge=now-(data.snackAt??-Infinity);
@@ -168,12 +207,14 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   }
  }
  const cafeDrink=data.meal===3||data.meal===4;
- const eating=mealAge>=0&&mealAge<(cafeDrink?3900:1300);
+ const eating=mealAge>=0&&mealAge<(data.meal===3?1500:cafeDrink?3900:1300);
+ const coffee=eating&&data.meal===3;
+ const carrying=data.holdingCoffee===true&&!eating;
  const snacking=rig.popcorn.visible&&snackAge>=0&&snackAge<1300&&!eating;
- const hasBottle=data.holdingCompa||(eating&&data.meal===5);
- data.servings.forEach((m:T.Mesh,i:number)=>m.visible=i===5?hasBottle&&(!eating||data.meal===5):eating&&i===data.meal);
+ const hasBottle=data.holdingCompa===true||(eating&&data.meal===5);
+ data.servings.forEach((m:T.Mesh,i:number)=>m.visible=i===5?hasBottle&&(!eating||data.meal===5):(eating&&i===data.meal)||(carrying&&i===3));
  const smooth=T.MathUtils.smoothstep;
- const sipAge=cafeDrink?mealAge%1300:mealAge;
+ const sipAge=data.meal===4?mealAge%1300:mealAge;
  const raise=eating?smooth(sipAge,0,500)*(1-smooth(sipAge,850,1300)):0;
  const drinking=eating&&(cafeDrink||data.meal===5);
  const dip=snacking?smooth(snackAge,0,310)*(1-smooth(snackAge,330,710)):0;
@@ -191,6 +232,37 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   overlay(fore);fore.quaternion.setFromUnitVectors(hand.position.clone().normalize(),lower);
   overlay(hand);hand.quaternion.copy(upper.quaternion).multiply(fore.quaternion).invert()
    .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),tilt))
+ }
+ if(data.scooter){
+  const driver=data.scooter==='driver';
+  const lean=Number(data.scooterLean)||0;
+  overlay(rig.chest).z+=lean*.45;
+  overlay(rig.head).z+=lean*.19;
+  overlay(rig.chest).x+=driver ? .24 : .06;
+  for(const side of [-1,1]){
+   const inside=lean>0?side===-1:side===1;
+   const target=new T.Vector3(side*(driver ? .30 : .21),driver?1.07:1.03,driver ? .57 : .30);
+   rig.chest.worldToLocal(group.localToWorld(target));
+   if(side===1)reach(rig.left,rig.foreL,rig.handL,target,side,0);
+   else reach(rig.right,rig.foreR,rig.handR,target,side,0)
+  }
+  const outside=lean>.09?1:lean<-.09?-1:0;
+  if(outside){
+   const leg=outside===1?'thigh_L':'thigh_R',shin=outside===1?'shin_L':'shin_R';
+   overlay(group.getObjectByName(leg)!).z+=outside*.58;
+   overlay(group.getObjectByName(leg)!).x-=.28;
+   overlay(group.getObjectByName(shin)!).x+=.47
+  }
+  return
+ }
+ if(data.paintballId&&data.space==='paintball'&&action!=='Cheer'){
+  const pitch=Number(data.paintPitch)||0;
+  for(const side of [-1,1]){
+   const target=new T.Vector3(side<0?-.18:.02,1.17-Math.sin(pitch)*(side<0?.16:.32),side<0?.35:.49);
+   rig.chest.worldToLocal(group.localToWorld(target));
+   if(side<0)reach(rig.right,rig.foreR,rig.handR,target,side,0);
+   else reach(rig.left,rig.foreL,rig.handL,target,side,0);
+  }
  }
  if(data.tablePose){
   const age=data.tableAge,gesture=data.tablePose;
@@ -214,7 +286,24 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   }
  }
  if(rig.popcorn.visible)reach(rig.right,rig.foreR,rig.handR,new T.Vector3(-.12,-.15,.24),-1,0);
- if(hasBottle||eating||snacking){
+ if(coffee||carrying){
+  // Rotate about the lip of the mug, keeping its handle in the left hand.
+  const lift=coffee?smooth(mealAge,0,510)*(1-smooth(mealAge,950,1500)):0;
+  const sip=coffee?smooth(mealAge,430,680)*(1-smooth(mealAge,810,1020)):0;
+  const tilt=-.62*sip;
+  const wisps:T.Sprite[]=data.steam;
+  for(let i=0;i<wisps.length;i++){
+   const w=wisps[i],u=(now/1550+i/wisps.length)%1;
+   w.position.set(.022*Math.sin(u*7+now*.003),.08+.245*u,.012*Math.cos(u*8+now*.002));
+   w.scale.set(.059+.09*u,.12+.12*u,1);
+   w.material.opacity=.38*Math.sin(u*Math.PI)*(1-.85*lift)
+  }
+  overlay(rig.head).x-=.11*sip;
+  const lip=rig.chest.worldToLocal(rig.head.localToWorld(new T.Vector3(0,.032,.121)));
+  const rim=new T.Vector3(-.074,.065,.055-.071).applyAxisAngle(new T.Vector3(1,0,0),tilt);
+  const target=new T.Vector3(.25,-.135,.29).lerp(lip.sub(rim),lift);
+  reach(rig.left,rig.foreL,rig.handL,target,1,tilt)
+ }else if(hasBottle||eating||snacking){
   const target=new T.Vector3(.22,-.22,.21);
   if(snacking)target.lerp(new T.Vector3(-.10,-.025,.28),dip);
   const tilt=drinking?-1.18*raise:0;
@@ -222,6 +311,14 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   if(drinking)mouth.add(new T.Vector3(0,-.145*Math.cos(tilt),-.145*Math.sin(tilt)-.025));
   target.lerp(mouth,snacking?bite:raise);
   reach(rig.left,rig.foreL,rig.handL,target,1,tilt)
+ }
+ const paperAge=now-(data.paperAt??-Infinity);
+ if(paperAge<820){
+  const up=T.MathUtils.smoothstep(paperAge,70,340)*(1-T.MathUtils.smoothstep(paperAge,405,820));
+  const arm=rig.popcorn.visible?1:-1;
+  const target=new T.Vector3(arm*.26,-.27+up*.88,.24+Math.sin(up*Math.PI)*.24);
+  if(arm===1)reach(rig.left,rig.foreL,rig.handL,target,1,0);
+  else reach(rig.right,rig.foreR,rig.handR,target,-1,0)
  }
  const hugAge=now-(data.hugAt??-Infinity);
  if(velocity>2||airborne)delete data.hugAt;

@@ -1,17 +1,79 @@
+import {paintballEntrance,paintballPads} from '../server/rail/paintball.mjs';
+import {ludoAreas} from '../server/rail/ludo.mjs';
+import {ludoView} from './ludo';
+import {domeLights} from './dome-lights';
 import {seatedResident} from './resident';
-import {trainBody,insideTrain,hallCameraBlocked} from '../server/rail/geometry.mjs';
+import {trainBody,insideTrain,hallCameraBlocked,platformBarrier} from '../server/rail/geometry.mjs';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {games,timetable,canBoard,nearGame,benches,nearDoor,cityStop,portal,exterior} from '../server/rail/route.mjs';
 import {trainModel,board} from './station.js';
-import {createTableAnimator} from './tableAnimator.js';
 import {createImposterAnimator} from './imposterAnimator.js';
 import {panel} from './panel';
 
-export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function){
+function clearOldArenaMarkers(arena:any){
+ arena.scene.traverse((node:T.Object3D)=>{
+  const mesh=arena.parser.associations.get(node)?.meshes;
+  // Mesh zero is the hall banner. Meshes one through six are the old game signs.
+  if((mesh>=1&&mesh<=6)||node.name==='Arena_static_13')node.visible=false;
+  if(!(node instanceof T.Mesh))return;
+  // Preserve platform steel and wall lighting while dropping old posts and floor rings.
+  const keepVertex=node.name==='Arena_static_10'?(p:T.BufferAttribute,i:number)=>p.getZ(i)<-18:
+   node.name==='Arena_static_6'?(p:T.BufferAttribute,i:number)=>p.getY(i)>0:
+   // The first 36 vertices are the hall slab. The rest are old raised game pads.
+   node.name==='Arena_static_0'?(_p:T.BufferAttribute,i:number)=>i<36:null;
+  if(!keepVertex)return;
+  const geometry=node.geometry;
+  const position=geometry.getAttribute('position');
+  const index=geometry.getIndex();
+  const kept:number[]=[];
+  for(let i=0;i<(index?.count??position.count);i+=3){
+   const triangle=[0,1,2].map(j=>index?index.getX(i+j):i+j);
+   if(triangle.every(vertex=>keepVertex(position,vertex)))kept.push(...triangle);
+  }
+  geometry.setIndex(kept);
+ });
+}
+function entranceSign(room:T.Group,name:string,capacity:string,z:number,y:number,color:string){
+ const canvas=document.createElement('canvas');
+ canvas.width=768;canvas.height=192;
+ const ctx=canvas.getContext('2d')!;
+ ctx.fillStyle='#181b2b';ctx.fillRect(0,0,768,192);
+ ctx.fillStyle=color;ctx.fillRect(0,0,768,9);ctx.fillRect(0,183,768,9);
+ ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 52px sans-serif';ctx.fillText(name,384,83);
+ ctx.fillStyle=color;ctx.font='bold 38px sans-serif';ctx.fillText(capacity,384,144);
+ const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
+ const sign=new T.Mesh(new T.PlaneGeometry(4,.99),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide}));
+ sign.position.set(0,y,z);room.add(sign);
+}
+function addPlatformBarricades(hall:T.Group){
+ const {from,to,z,base,height}=platformBarrier;
+ const steel=new T.MeshStandardMaterial({color:0x24343b,roughness:.73});
+ const yellow=new T.MeshStandardMaterial({color:0xeebc48,roughness:.55});
+ const group=new T.Group();group.name='Arena platform barricades';hall.add(group);
+ function piece(w:number,h:number,d:number,x:number,y:number,material:T.Material){
+  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material);
+  mesh.position.set(x,base+y,z);
+  mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
+ }
+ const bays=11,span=(to-from)/bays;
+ for(let i=0;i<=bays;i++){
+  const x=from+i*span;
+  piece(.12,height,.13,x,height/2,steel);
+  piece(.22,.05,.24,x,.025,steel);
+  piece(.16,.15,.17,x,height-.10,yellow);
+ }
+ for(let i=0;i<bays;i++){
+  const x=from+(i+.5)*span;
+  piece(span,.10,.10,x,height-.06,yellow);
+  piece(span,.065,.075,x,.40,steel);
+  for(let j=-1;j<=1;j++)piece(.042,.54,.048,x+j*span/4,.67,steel);
+ }
+}
+export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function,speech:(id:string)=>number){
  const hall=new T.Group(),ride=new T.Group(),line=new T.Group();
  hall.visible=ride.visible=false;scene.add(hall,ride);city.add(line);
- let outside='street';
+ let outside='street',domeEnabled=true;
  const loader=new GLTFLoader();
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const tableLight=new T.PointLight(0xffebd2,0,10,1.6);hall.add(tableLight);
@@ -46,8 +108,8 @@ export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function)
    const path='/models/rail/'+name+'.glb';
    return loader.loadAsync(window.LINDEN?.files[path]||path)
   };
-  const [train,rig,track,sign,arena,tunnel,...rooms]=await Promise.all(
-   ['train','train_station','track_straight','station_board','arena','tunnel',...games.map(g=>g.size?'table_'+g.size:'imposter_room')].map(loadOne));
+  const [train,rig,track,sign,arena,tunnel,ludo,...rooms]=await Promise.all(
+   ['train','train_station','track_straight','station_board','arena','tunnel','ludo-arena',...games.map(()=> 'imposter_room')].map(loadOne));
   const cityTrain=trainModel(train),arenaTrain=trainModel(rig);
   line.rotation.y=Math.PI;line.position.set(-64,.22,36.7);
   line.add(train.scene);
@@ -58,7 +120,28 @@ export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function)
   }
   const stop=sign.scene.clone();stop.position.set(-55,.15,33);stop.rotation.y=Math.PI;city.add(stop);
   sign.scene.position.set(-20,1.09,-14.4);
+  clearOldArenaMarkers(arena);
   hall.add(arena.scene,sign.scene,rig.scene);
+  addPlatformBarricades(hall);
+  const paintballSign=new T.Group();
+  paintballSign.position.set(paintballEntrance.x,-.45,paintballEntrance.z);
+  paintballSign.rotation.y=Math.PI;
+  entranceSign(paintballSign,'Paintball','Red vs Blue · 3 rounds',0,2.9,'#ff977c');
+  const postMaterial=new T.MeshStandardMaterial({color:0x26343a});
+  for(const x of [-1.8,1.8]){
+   const post=new T.Mesh(new T.BoxGeometry(.10,2.45,.10),postMaterial);
+   post.position.set(x,1.225,0);paintballSign.add(post);
+  }
+  hall.add(paintballSign);
+  paintballPads.forEach((pad,team)=>{
+   const color=team===0?0xff5268:0x57adff;
+   const material=new T.MeshBasicMaterial({color,side:T.DoubleSide});
+   const ring=new T.Mesh(new T.RingGeometry(1.2,1.42,48),material);
+   ring.rotation.x=-Math.PI/2;ring.position.set(pad.x,-.438,pad.z);hall.add(ring);
+   const sign=new T.Group();sign.position.set(pad.x,-.45,pad.z+1.42);sign.rotation.y=Math.PI;
+   entranceSign(sign,team===0?'Red team':'Blue team','E · Join queue',0,1.05,team===0?'#ff5268':'#57adff');
+   hall.add(sign);
+  });
   const cityBoard=board(stop),hallBoard=board(sign.scene);
   const onboard=board(train.scene),onRig=board(rig.scene);
   // Both ends use the same tunnel geometry. Leave out the pack's placeholder
@@ -69,33 +152,40 @@ export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function)
   });
   approachTunnel.position.set(approach,0,0);line.add(approachTunnel);
   tunnel.scene.position.set(portal,0,-20);hall.add(tunnel.scene);
+  const lasers=domeLights(approachTunnel);
   const carLight=new T.PointLight(0xffefce,4,8);ride.add(carLight);
   games.forEach((g,i)=>{
    const room=rooms[i];room.scene.position.set(g.x,-.45,g.z);hall.add(room.scene);
-   const anim=g.size?createTableAnimator(room):createImposterAnimator(room);
+   room.scene.traverse(o=>{
+    if(room.parser.associations.get(o)?.meshes===0||o.name==='ImposterRoom_static_5')o.visible=false;
+   });
+   entranceSign(room.scene,'Guess the Imposter','3–'+g.size+' players',5.29,3.95,'#e496ff');
+   const anim=createImposterAnimator(room,g.size);
    const seats=new Map<number,string>();
    models.set(g.size,{anim,apply(m:any){
     m.state.seats.forEach((s:any,j:number)=>{
-     const key=s&&s.id!==null?JSON.stringify([s.name,s.style,s.admin]):undefined;
+     const key=s&&s.id!==null?JSON.stringify([s.id,s.name,s.style,s.admin]):undefined;
      if(seats.get(j)===key)return;
      if(seats.delete(j))anim.removePlayer(j);
      if(s&&s.id!==null){
-      anim.addPlayer(j,seatedResident(s,room.scene.getObjectByName('Lever_'+j)));seats.set(j,key!)
+      anim.addPlayer(j,seatedResident(s,room.scene.getObjectByName('Lever_'+j),speech));seats.set(j,key!)
      }
     });
-    if(g.size){
-     if(m.snapshot){
-      const events:any[]=[{type:'reset'}];
-      m.state.seats.forEach((s:any,seat:number)=>{if(s&&!s.alive)events.push({type:'eliminated',seat})});
-      if(m.state.turn>=0)events.push({type:'turn',seat:m.state.turn});
-      if(m.state.phase==='finished')events.push({type:'winner',seat:m.state.winner});
-      anim.restore(events)
-     }else anim.handle(m.events)
-    }
-    else anim.apply({...m,secondsLeft:Math.max(0,(m.end-now())/1000)})
+    anim.apply({...m,secondsLeft:Math.max(0,(m.end-now())/1000)})
    }})
   });
+  for(const area of ludoAreas){
+   const room=ludo.scene.clone(true);
+   room.position.set(area.x,-.45,area.z);
+   room.rotation.y=Math.PI; // Face the central walkway.
+   room.getObjectByName('Sign_125')!.visible=false;
+   entranceSign(room,area.name,'2–4 players',8.2,4.1,'#73edff');
+   hall.add(room);
+   const anim=ludoView(room,person=>seatedResident(person,undefined,speech));
+   models.set(area.size,{anim,apply:anim.apply});
+  }
   updateModels=(t,dt)=>{
+   if(city.visible)lasers(now()/1000,domeEnabled,reduced.matches);
    carLight.visible=space==='ride';
    const world=space==='ride'?exterior(t.x):space;
    if(space==='ride'){
@@ -145,12 +235,15 @@ export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function)
    send('rail',{action:'board'})
   }};
   if(space==='hall'){
+   const ludo=ludoAreas.find(area=>nearGame(area,x,z));
+   if(ludo&&!ui.active())return {label:ludo.name+' · 2–4 players',run:()=>send('rail',{action:'join',size:ludo.size})};
    const g=games.find(g=>nearGame(g,x,z));
-   if(g&&!ui.active())return {label:g.size?'Balloon Drop · '+g.size+' seats':'Guess the Imposter',run:()=>send('rail',{action:'join',size:g.size})};
+   if(g&&!ui.active())return {label:'Guess the Imposter · '+g.size+' seats',run:()=>send('rail',{action:'join',size:g.size})};
    return {label:'',run:()=>{}}
   }
  }
  return {load,prompt,
+  dome(enabled:boolean){domeEnabled=enabled},
   world:()=>space==='ride'?outside:space,
   parent:(id:string)=>id==='ride'?ride:id==='hall'?hall:id==='street'?city:scene,
   prepare(p:T.Vector3){
@@ -175,7 +268,7 @@ export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function)
    if(!hall.visible)ui.close()
   },
   game(m:any){if(Number.isFinite(m.time))offset=m.time-Date.now();models.get(m.size)?.apply(m);ui.apply(m)},
-  chat(m:any){models.get(0)?.anim.talk(m.seat);ui.chat(m)},
+  chat(m:any){if(ui.active()?.size!==m.size)return;models.get(m.size)?.anim.talk(m.seat);ui.chat(m)},
   active:ui.active,
   update(dt:number,camera:T.Camera,p:T.Vector3,yaw:number,pitch:number,seated:boolean){
    rideX=p.x;rideZ=p.z;sitting=seated;updateModels(timetable(now()/1000),dt);
@@ -184,14 +277,20 @@ export function railway(scene:T.Scene,city:T.Group,send:Function,toast:Function)
     camera.position.applyMatrix4(ride.matrixWorld);
     camera.rotation.set(-pitch,yaw+ride.rotation.y,0,'YXZ')
    }
-   const g=games.find(g=>g.size===ui.active()?.size);
+   const active=ui.active();
+   if(space==='hall'&&active?.ludo){
+    tableLight.intensity=0;
+    models.get(active.size)?.anim.frame(camera,(camera as T.PerspectiveCamera).aspect,reduced.matches,active.seat);
+    return;
+   }
+   const g=games.find(g=>g.size===active?.size);
    tableLight.intensity=g?12:0;
    if(space==='hall'&&g){
     tableLight.position.set(g.x,2.9,g.z);
     if(models.get(g.size).anim.frame(camera,(camera as T.PerspectiveCamera).aspect,reduced.matches,ui.active().seat))return;
-    const radius=g.size?g.r*.77+1.55:4.45;
-    camera.position.set(g.x+radius*.42,g.size?radius*.88:2.8,g.z+radius);
-    camera.lookAt(g.x,g.size ? .6 : .8,g.z)
+    const radius=4.45;
+    camera.position.set(g.x+radius*.42,2.8,g.z+radius);
+    camera.lookAt(g.x,.8,g.z)
    }
   }}
 }

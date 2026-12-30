@@ -73,8 +73,14 @@ export function townActivities(scene:T.Scene,pauseInput:()=>void,resumeInput:()=
   const digit=/^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   if(digit){e.preventDefault();if(!e.repeat)choices[Number(digit[1])-1]?.[1]()}
  },true);
+ function coffeeOrder(){
+  const coins=marketStock().coins;
+  panel('Filter coffee','1 coin per cup · 5 sips · Your balance is '+coins+' coins. '+(coins?'Carry it to a seat or drink it here.':'Score a basket at West End Court to earn a coin.'),
+   [...(coins?[['Buy coffee · 1 coin',()=>{close();window.dispatchEvent(new Event('buy-coffee'))}] as Choice]:[]),['Back to menu',order]])
+ }
  function order(){
-  panel('Juniper Café','What can I get you?',menu.map((item,index)=>[item.name,()=>{
+  panel('Juniper Café','What can I get you?',menu.map((item,index)=>[index===3?item.name+" · 1 coin":item.name,()=>{
+   if(index===3)return coffeeOrder();
    panel(item.name,'Fresh from the counter.',[[item.drink?'Drink':'Eat',()=>{
     close();consume(index,item.drink);notify((item.drink?'You drank the ':'You ate the ')+item.name.toLowerCase()+'.')
    }],['Choose something else',order]],item.line)
@@ -82,7 +88,7 @@ export function townActivities(scene:T.Scene,pauseInput:()=>void,resumeInput:()=
  }
  function cafe(){
   panel('Mira · Barista','Welcome in. What sounds good?',[
-   ['See the menu',order],
+   ['See the menu',order],['Order filter coffee · 1 coin',coffeeOrder],
    ['What do you recommend?',()=>panel('Mira · Barista','Try the dosa while it’s crisp. I like it with filter coffee.',[['Order something',order]],{text:'தோசை மொறுமொறுன்னு இருக்கு. கூட ஒரு ஃபில்டர் காபி குடிச்சா ரொம்ப நல்லா இருக்கும்!',clip:dosaTip})],
    ['Say goodbye',close]
   ],{text:'வாங்க! நான் மீரா. என்ன சாப்பிட விரும்புறீங்க?',clip:welcomeCafe})
@@ -126,6 +132,9 @@ export function townActivities(scene:T.Scene,pauseInput:()=>void,resumeInput:()=
  });
  return {
 
+  coffeeReady(){
+   if(space==='cafe')panel('Filter coffee','Cup in hand. Press F for each sip, or take it to a seat.',[['Take a sip',()=>{close();window.dispatchEvent(new Event('drink-coffee'))}],['Take my cup',close]],menu[3].line)
+  },
   animate(t:number,dt:number){for(const {g} of residents)if(g.visible)pose(g,'Stand',t,0,dt)},
   enter(id:string){close();if(book&&id!=='library'){book=undefined;notify('Your library book was returned.')}space=id;for(const n of residents)n.g.visible=n.room===id},
   stand(){if(reading)close()},

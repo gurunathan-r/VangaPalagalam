@@ -1,3 +1,4 @@
+import {ludoAreas} from './server/rail/ludo.mjs';
 import {games} from './server/rail/route.mjs';
 import {arenaPad} from './server/arena-site.mjs';
 import {sites,landmarks,stageSite} from './city-world';
@@ -11,7 +12,7 @@ function shape(tag:string,attrs:Record<string,string|number>,parent:Element){
  parent.append(el);return el
 }
 const px=(x:number)=>340+x*3.35,pz=(z:number)=>205+z*3.35;
-export function cityMap(travel:(id:string)=>void,local:()=>Dot,pause:()=>void,resume:()=>void){
+export function cityMap(travel:(id:string)=>void,local:()=>Dot,pause:()=>void,resume:()=>void,isAdmin:()=>boolean,teleport:(space:string,x:number,z:number)=>void){
  const dialog=document.createElement('dialog');dialog.className='city-map';dialog.setAttribute('aria-label','City map');
  const header=document.createElement('div'),heading=document.createElement('h2'),done=document.createElement('button');
  heading.textContent='City map';done.textContent='Close';done.onclick=()=>dialog.close();header.append(heading,done);
@@ -58,14 +59,65 @@ export function cityMap(travel:(id:string)=>void,local:()=>Dot,pause:()=>void,re
  shape('rect',{x:5,y:9,width:188,height:106,rx:9,fill:'#c5d9cb'},guide);
  shape('rect',{x:9,y:16,width:69,height:14,rx:4,fill:'#f8c76b'},guide);
  shape('text',{x:44,y:26,'text-anchor':'middle'},guide).textContent='Train →';
- shape('path',{d:'M 78 23 H 92 V 51 H 46 M 92 51 H 160',fill:'none',stroke:'#fffcde','stroke-width':5},guide);
+ shape('path',{d:'M 78 23 H 88 V 66 H 49 M 88 66 H 149 M 49 66 V 53 M 99 66 V 53 M 149 66 V 53',fill:'none',stroke:'#fffcde','stroke-width':5},guide);
  for(const g of games){
   const x=99+2*g.x,y=55+g.z*2;
-  shape('circle',{cx:x,cy:y,r:11,fill:g.size?'#719c89':'#ab89ba'},guide);
-  shape('text',{x,y:y+3,'text-anchor':'middle'},guide).textContent=g.size?String(g.size):'Imposter'
+  shape('circle',{cx:x,cy:y,r:11,fill:'#ab89ba'},guide);
+  shape('text',{x,y:y+3,'text-anchor':'middle'},guide).textContent=String(g.size)
  }
- shape('text',{x:99,y:104,'text-anchor':'middle'},guide).textContent='Balloon Drop · seats';
+ for(const area of ludoAreas){
+  const x=99+2*area.x,y=55+2*area.z;
+  shape('rect',{x:x-18,y:y-8,width:36,height:16,rx:5,fill:'#e5b671'},guide);
+  shape('text',{x,y:y+3,'text-anchor':'middle'},guide).textContent='Ludo';
+ }
+ shape('rect',{x:77,y:79,width:44,height:16,rx:5,fill:'#f29983'},guide);
+ shape('text',{x:99,y:90,'text-anchor':'middle'},guide).textContent='Paintball';
+ shape('text',{x:99,y:110,'text-anchor':'middle'},guide).textContent='Imposter · seats / Ludo · 2–4';
  const localDots=shape('g',{},guide);
+ const targets=document.createElement('div');
+ const hint=document.createElement('p');
+ const arenaMap=guide.cloneNode(true) as SVGSVGElement;
+ let targetSpace='street';
+ function showDestination(space:string){
+  targetSpace=space;
+  svg.style.display=space==='street'?'':'none';
+  arenaMap.style.display=space==='hall'?'':'none';
+  hint.textContent=space==='hall'?'Click a clear spot in the Games Arena.':'Click a spot on the city map or choose a destination.';
+ }
+ function sendTo(space:string,x:number,z:number){
+  if(!isAdmin())return;
+  dialog.close();teleport(space,x,z);
+ }
+ function mapClick(event:MouseEvent,map:SVGSVGElement,space:string){
+  if(!isAdmin()||targetSpace!==space||!(event.target instanceof Element)||event.target.closest('[role=button]'))return;
+  const matrix=map.getScreenCTM();
+  if(!matrix)return;
+  const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+  if(space==='street')sendTo(space,(point.x-340)/3.35,(point.y-205)/3.35);
+  else sendTo(space,(point.x-99)/2,(point.y-55)/2);
+ }
+ svg.addEventListener('click',e=>mapClick(e,svg,'street'));
+ arenaMap.addEventListener('click',e=>mapClick(e,arenaMap,'hall'));
+ const button=(label:string,click:()=>void)=>{
+  const b=document.createElement('button');b.textContent=label;b.onclick=click;targets.append(b);
+ };
+ button('City map',()=>showDestination('street'));
+ button('Games Arena map',()=>showDestination('hall'));
+ button('Games Arena entrance',()=>sendTo('hall',-5,-12.5));
+ button('Bat Arena',()=>sendTo('arena',0,0));
+ const interiors=document.createElement('select');
+ interiors.setAttribute('aria-label','Teleport to building');
+ interiors.add(new Option('Teleport to building…',''));
+ for(const site of sites)interiors.add(new Option(site.name,site.id));
+ interiors.onchange=()=>{
+  const space=interiors.value;if(!space)return;
+  const x=space==='theater'?4.95:space==='cafe'?-3:0;
+  const z=space==='club'?17:space==='theater'?13.6:space==='cafe'?6.65:4.8;
+  interiors.value='';sendTo(space,x,z);
+ };
+ targets.append(interiors,hint);
+ svg.before(targets);svg.after(arenaMap);
+ targets.hidden=true;showDestination('street');
  const nearby=shape('g',{},inset);
  const headingMarker=shape('path',{d:'M 0 8 L -5 -5 L 0 -3 L 5 -5 Z',fill:'#153e35',stroke:'white','stroke-width':1.8},inset);
  const north=document.createElement('span');north.textContent='N';mini.replaceChildren(inset,north);
@@ -74,7 +126,7 @@ export function cityMap(travel:(id:string)=>void,local:()=>Dot,pause:()=>void,re
  function render(){
   const me=local(),all=[me,...players.filter(p=>p.id!==me.id)];
   const hall=me.space==='hall';
-  mini.hidden=me.space==='ride';
+  mini.hidden=me.space==='ride'&&!isAdmin();
   if(hall!==guide.isConnected){
    mini.classList.remove('expanded');mini.replaceChildren(hall?guide:inset,north);
    mini.title=hall?'Games Arena · Follow the ramp back to the train':'Open full city map';
@@ -115,7 +167,7 @@ export function cityMap(travel:(id:string)=>void,local:()=>Dot,pause:()=>void,re
   }
  }
  function color(p:Dot){return 'hsl('+Math.round((p.color*137.508)%360)+' 73% 45%)'}
- document.getElementById('open-map')!.onclick=()=>{if(local().space==='hall'){mini.classList.toggle('expanded');return}pause();dialog.showModal();render()};
+ document.getElementById('open-map')!.onclick=()=>{if(local().space==='hall'&&!isAdmin()){mini.classList.toggle('expanded');return}targets.hidden=!isAdmin();showDestination(isAdmin()&&local().space==='hall'?'hall':'street');pause();dialog.showModal();render()};
  dialog.addEventListener('close',resume);
  dialog.addEventListener('keydown',e=>e.stopPropagation());
  return {update(dots:Dot[]){players=dots;render()},render}

@@ -194,6 +194,9 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
  label(city,'BAT ARENA · QUEUE',qx,2.1,qz-qd/2);
  const ring=new T.Mesh(new T.TorusGeometry(1.05,.055,8,32),new T.MeshStandardMaterial({color:0xe1bd61,emissive:0x77521c}));
  ring.rotation.x=Math.PI/2;ring.position.set(qx,.30,qz);city.add(ring);
+ // Leave both sidewalks clear around the Market Street display.
+ for(let x=-2;x<=2;x+=.5)outdoorProps.push({x:-10.55+x*Math.cos(.42),z:-7.1-x*Math.sin(.42),w:.6,d:.5});
+ outdoorProps.push({x:-7.3,z:-8.45,w:2.45,d:2.45});
  batch(city);
  const trees=addTrees(city,file=>loader.loadAsync(file).then(model=>model.scene),outdoorProps)
   .then(()=>{geometryRevision++})

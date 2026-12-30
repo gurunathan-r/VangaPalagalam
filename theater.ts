@@ -32,6 +32,10 @@ export class Theater{
  private resume=document.createElement('button');
  private playbackStatus=document.createElement('span');
  private filmRunning=false;
+ get playhead(){
+  if(!this.movie.hidden)return this.movie.currentTime;
+  return this.ytReady?this.yt.getCurrentTime():0
+ }
  get playing(){return this.filmRunning}
  private playMovie(){
   void this.movie.play().catch(error=>{
@@ -64,7 +68,11 @@ export class Theater{
   this.videoLink.href='https://www.youtube.com/watch?v=QjJFaio-_z0';
   this.videoLink.target='_blank';this.videoLink.rel='noopener noreferrer';
   this.videoLink.textContent='Watch this video on YouTube ↗';
-  this.movie.addEventListener('loadedmetadata',()=>this.align());
+  this.movie.addEventListener('loadedmetadata',()=>{
+   // The bundled widescreen film is tagged as 16:9 despite its 1280×536 frames.
+   this.movie.toggleAttribute('data-wide',this.movie.currentSrc.endsWith('/movies/operation-mole.mp4'));
+   this.align()
+  });
   this.resume.type='button';this.resume.textContent='Enable playback';this.resume.hidden=true;
   this.resume.onclick=()=>{if(this.ytReady)this.yt.playVideo();else this.playMovie()};
   this.playbackStatus.setAttribute('role','status');

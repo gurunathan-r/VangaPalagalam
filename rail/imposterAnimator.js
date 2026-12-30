@@ -2,7 +2,7 @@ import {imposterShots} from './shots.js';
 // three.js glue for imposter_room.glb: seats players, shuts the door, runs the timer screens, shows the reveal.
 import * as THREE from 'three';
 
-export function createImposterAnimator(roomGltf) {
+export function createImposterAnimator(roomGltf, capacity = 10) {
   const root = roomGltf.scene, mixer = new THREE.AnimationMixer(root), players = new Map(), talking = new Map();
   const shots=imposterShots(root);
   const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
@@ -21,7 +21,7 @@ export function createImposterAnimator(roomGltf) {
   function draw() {
     const clock = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     const [top, big] = phase === 'discuss' ? ['DISCUSS', clock] : phase === 'vote' ? ['VOTE NOW', clock]
-      : phase === 'reveal' ? [result.caught ? 'CAUGHT!' : 'ESCAPED!', result.name] : ['JOIN IN', '3-10'];
+      : phase === 'reveal' ? [result.caught ? 'CAUGHT!' : 'ESCAPED!', result.name] : ['JOIN IN', `3-${capacity}`];
     if (top + big === shown) return;
     shown = top + big;
     g.fillStyle = '#0b0d10'; g.fillRect(0, 0, 512, 256); g.textAlign = 'center'; g.textBaseline = 'middle';

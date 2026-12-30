@@ -1,20 +1,38 @@
+// A short RMS window drives the jaw. Keep the longer hold for the voice badge only.
+export function speechMeter(stream:MediaStream){
+ const context=new AudioContext(),meter=context.createAnalyser(),samples=new Float32Array(512);
+ meter.fftSize=samples.length;
+ context.createMediaStreamSource(stream).connect(meter);
+ void context.resume().catch(()=>{});
+ return {
+  read(){
+   const track=stream.getAudioTracks()[0];
+   if(!stream.active||!track?.enabled||track.muted||context.state!=='running')return 0;
+   meter.getFloatTimeDomainData(samples);
+   let energy=0;for(const v of samples)energy+=v*v;
+   const rms=Math.sqrt(energy/samples.length);
+   return rms<.0187?0:Math.min(1,Math.sqrt((rms-.014)*9))
+  },
+  close(){meter.disconnect();void context.close().catch(()=>{})}
+ }
+}
+
 type Signal={ready?:boolean,sdp?:RTCSessionDescriptionInit,ice?:RTCIceCandidateInit};
 export class Voice{
  stream:MediaStream|null=null;ice:RTCIceServer[]=[];self='';peers=new Map<string,RTCPeerConnection>();audio=new Map<string,HTMLAudioElement>();allowed=new Set<string>();pending=new Map<string,RTCIceCandidateInit[]>();muted=new Set<string>();epoch=0;
- private context:AudioContext|null=null;private meter:AnalyserNode|null=null;
- private samples=new Float32Array(512);private holdUntil=0;
- speaking(now:number){
-  if(!this.meter||!this.stream?.active)return false;
-  this.meter.getFloatTimeDomainData(this.samples);let energy=0;
-  for(const v of this.samples)energy+=v*v;
-  if(energy/this.samples.length>.00035)this.holdUntil=now+230;
-  return now<this.holdUntil
+ private meter:ReturnType<typeof speechMeter>|null=null;
+ private holdUntil=0;
+ sample(now:number){
+  const level=this.meter?.read()??0;
+  if(level)this.holdUntil=now+230;
+  return level
  }
+ speaking(now:number){return !!this.stream?.active&&now<this.holdUntil}
  constructor(private send:(type:string,data:unknown)=>void){}
  async start(){const epoch=++this.epoch;const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});if(epoch!==this.epoch){stream.getTracks().forEach(t=>t.stop());return}this.stream=stream;
- try{const ctx=this.context=new AudioContext();this.meter=ctx.createAnalyser();this.meter.fftSize=this.samples.length;ctx.createMediaStreamSource(stream).connect(this.meter);void ctx.resume().catch(()=>{})}catch{this.meter=null}
+ try{this.meter=speechMeter(stream)}catch{this.meter=null}
  this.send('voice',true)}
- stop(){this.epoch++;this.meter?.disconnect();this.meter=null;this.holdUntil=0;if(this.context)void this.context.close().catch(()=>{});this.context=null;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.send('voice',false);for(const id of [...this.peers.keys()])this.drop(id);this.allowed.clear()}
+ stop(){this.epoch++;this.meter?.close();this.meter=null;this.holdUntil=0;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.send('voice',false);for(const id of [...this.peers.keys()])this.drop(id);this.allowed.clear()}
  drop(id:string){this.peers.get(id)?.close();this.peers.delete(id);this.audio.get(id)?.remove();this.audio.delete(id);this.pending.delete(id)}
  mute(id:string){this.muted.add(id);this.drop(id)}
  peer(id:string){let pc=this.peers.get(id);if(pc)return pc;pc=new RTCPeerConnection({iceServers:this.ice});this.peers.set(id,pc);for(const track of this.stream!.getAudioTracks())pc.addTrack(track,this.stream!);

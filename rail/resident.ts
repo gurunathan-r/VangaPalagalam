@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {dress,initial,pose,releaseAvatar} from '../avatar';
 
-export function seatedResident(person:any,lever?:T.Object3D){
+export function seatedResident(person:any,lever:T.Object3D|undefined,speech:(id:string)=>number){
  const scene=new T.Group();
  dress(scene,{...initial,...person.style},person.admin===true);
  const data=scene.userData;
@@ -10,6 +10,7 @@ export function seatedResident(person:any,lever?:T.Object3D){
  function play(name:string){data.tablePose=name;age=0}
  function update(dt:number){
   age+=dt;clock+=dt;data.tableAge=age;
+  data.speechLevel=speech(person.id);
   pose(scene,'Sit',clock,0,dt)
  }
  play('SitIdle');update(0);

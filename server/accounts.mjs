@@ -5,6 +5,12 @@ const derive=promisify(scrypt);
 export function accounts(path){
  const db=new DatabaseSync(path);
  db.exec('CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE,salt TEXT,hash BLOB,ms INTEGER DEFAULT 0,coins INTEGER DEFAULT 0,bottles INTEGER DEFAULT 0,sips INTEGER DEFAULT 0)');
+ if(!db.prepare('PRAGMA table_info(users)').all().some(column=>column.name==='coffees')){
+  db.exec('ALTER TABLE users ADD COLUMN coffees INTEGER NOT NULL DEFAULT 0')
+ }
+ if(!db.prepare('PRAGMA table_info(users)').all().some(column=>column.name==='coffeeSips')){
+  db.exec('ALTER TABLE users ADD COLUMN coffeeSips INTEGER NOT NULL DEFAULT 0')
+ }
  const add=db.prepare('INSERT OR IGNORE INTO users(name,salt,hash) VALUES(?,?,?)');
  const password=process.env.ADMIN_PASSWORD;
  if(password){
@@ -31,8 +37,10 @@ export function accounts(path){
   },
   save:db.prepare('UPDATE users SET ms=ms+? WHERE name=?'),
   board:db.prepare('SELECT name,ms FROM users ORDER BY ms DESC,name LIMIT 100'),
-  stock:db.prepare('SELECT coins,bottles,sips FROM users WHERE name=?'),
+  stock:db.prepare('SELECT coins,bottles,sips,coffees,coffeeSips FROM users WHERE name=?'),
   score:db.prepare('UPDATE users SET coins=coins+1 WHERE name=?'),
+  buyCoffee:db.prepare('UPDATE users SET coins=coins-1,coffees=coffees+1 WHERE name=? AND coins>=1'),
+  drinkCoffee:db.prepare('UPDATE users SET coffees=coffees-(coffeeSips=4),coffeeSips=(coffeeSips+1)%5 WHERE name=? AND coffees>0'),
   buy:db.prepare('UPDATE users SET coins=coins-1,bottles=bottles+1 WHERE name=? AND coins>=1'),
   sip:db.prepare('UPDATE users SET bottles=bottles-(sips=2),sips=(sips+1)%3 WHERE name=? AND bottles>0')
  }

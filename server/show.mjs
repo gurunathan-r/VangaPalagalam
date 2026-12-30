@@ -1,5 +1,6 @@
 export const defaults={
- stage:true,club:true,stageLights:true,clubLights:true,stageLasers:true,clubLasers:true,
+ movieCues:true,paperAt:0,lightsAt:0,encoreAt:0,
+ domeLasers:true,stage:true,club:true,stageLights:true,clubLights:true,stageLasers:true,clubLasers:true,
  strobe:true,clubStrobe:true,stageChill:false,clubChill:false,disco:true,floor:true,
  autoFireworks:true,burst:0,citywide:false,shape:'mixed',duration:12,snow:true,sky:'auto',slow:900,pin:''
 };
@@ -8,6 +9,12 @@ export const durations=[6,12,30,60];
 export function updateShow(show,data,now){
  for(const key of Object.keys(defaults)){
   if(key!=='citywide'&&typeof defaults[key]==='boolean'&&typeof data[key]==='boolean')show[key]=data[key]
+ }
+ switch(data.theater){
+  case 'papers': show.paperAt=now;break;
+  case 'lights': show.lightsAt=now;break;
+  case 'sequence': show.paperAt=show.lightsAt=now;show.encoreAt=now+19000;break;
+  case 'stop': show.paperAt=show.lightsAt=show.encoreAt=0;break
  }
  if(data.burst===true){
   show.burst=now;

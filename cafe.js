@@ -49,7 +49,6 @@ export function createCafe(menuItems) {
     marble: std({ color: 0xece8e1, roughness: 0.2 }),
     leather: std({ color: 0x8a4a26, roughness: 0.5 }),
     ceramic: std({ color: 0xf4efe6, roughness: 0.2 }),
-    coffee: std({ color: 0x3a1f10, roughness: 0.2 }),
     leaf: std({ color: 0x3f7d3a, roughness: 0.7, flatShading: true }),
     pot: std({ color: 0xb8653f, roughness: 0.8 }),
     bread: std({ color: 0xc8863a, roughness: 0.7 }),
@@ -144,18 +143,11 @@ export function createCafe(menuItems) {
     solid(x,z,.5,.5);
     seat(x,.515,z,yaw,'chair');
   }
-  function cup(x, y, z) {
-    cyl(0.085, 0.085, 0.012, M.ceramic, x, y, z);
-    cyl(0.052, 0.04, 0.085, M.ceramic, x, y + 0.05, z);
-    cyl(0.045, 0.045, 0.004, M.coffee, x, y + 0.093, z);
-    steamAt.push(new THREE.Vector3(x, y + 0.12, z));
-  }
   for (const [x, z] of [[-4.2, -1.8], [-0.6, -1.2], [-4.2, 2.8], [-0.6, 3.4]]) {
     cyl(0.55, 0.55, 0.05, M.wood, x, 0.76, z, undefined, 40);
     cyl(0.04, 0.04, 0.74, M.metal, x, 0.38, z);
     cyl(0.28, 0.32, 0.04, M.metal, x, 0.02, z);
     chair(x - 0.82, z, -Math.PI / 2); chair(x + 0.82, z, Math.PI / 2);
-    cup(x - 0.22, 0.79, z + 0.05); cup(x + 0.24, 0.79, z - 0.08);
     solid(x, z, 1.15, 1.15);
   }
   // window bar
@@ -190,7 +182,6 @@ export function createCafe(menuItems) {
   }
   soft(0.8, 0.07, 1.4, M.wood, 5.7, 0.46, 1);
   for (const dx of [-0.3, 0.3]) for (const dz of [-0.6, 0.6]) cyl(0.025, 0.025, 0.44, M.metal, 5.7 + dx, 0.22, 1 + dz);
-  cup(5.55, 0.5, 0.6); cup(5.8, 0.5, 1.4);
   solid(5.7, 1, 0.85, 1.45);
 
   // ---------- Bookshelf, plants, art, door ----------
@@ -231,12 +222,17 @@ export function createCafe(menuItems) {
 
   // ---------- Pendant lamps ----------
   const bulb = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
-  const lamps = [];
+  const lamps = [], pendants = [];
   for (const [x, z, y] of [[-4.2, -1.8, 2.5], [-0.6, -1.2, 2.5], [-4.2, 2.8, 2.5], [-0.6, 3.4, 2.5], [5.7, 1, 2.6], [-1.4, -5.5, 2.7], [3.4, -5.5, 2.7]]) {
-    cyl(0.008, 0.008, H - y - 0.2, M.metal, x, (H + y + 0.2) / 2, z).castShadow = false;
+    const cord = cyl(0.008, 0.008, H - y - 0.2, M.metal, x, (H + y + 0.2) / 2, z);
+    cord.castShadow = false;
     const shade = mesh(new THREE.ConeGeometry(0.26, 0.24, 24, 1, true), std({ color: 0x1d1d20, metalness: 0.7, roughness: 0.4, side: THREE.DoubleSide }), x, y + 0.1, z);
     shade.castShadow = false;
-    mesh(new THREE.SphereGeometry(0.075, 16, 10), bulb, x, y, z).castShadow = false;
+    const globe = mesh(new THREE.SphereGeometry(0.075, 16, 10), bulb, x, y, z);
+    globe.castShadow = false;
+    const parts=[cord,shade,globe];
+    for(const part of parts)part.userData.pendant=true;
+    pendants.push({parts,center:new THREE.Vector3(x,y+.09,z)});
     const l = new THREE.PointLight(0xffbd73, 6, 7, 1.7); l.position.set(x, y - 0.12, z); group.add(l); lamps.push(l);
   }
 
@@ -313,10 +309,35 @@ export function createCafe(menuItems) {
     if (frame++ % 3 === 0) drawStreet(dt * 3);
   }
 
+  const sight = new THREE.Line3(), nearest = new THREE.Vector3();
+  function orbit(camera, player, yaw, pitch, seated, lift) {
+    // Tables and chair backs are below the camera. Only the room walls limit its orbit.
+    const dx=Math.sin(yaw), dz=Math.cos(yaw);
+    const radius=seated?3.15:4;
+    let distance=radius*Math.cos(pitch);
+    for(const [origin,dir,extent] of [[player.x,dx,W/2],[player.z,dz,D/2]]){
+      if(Math.abs(dir)>.0001)distance=Math.min(distance,(extent-.32-Math.sign(dir)*origin)/Math.abs(dir));
+    }
+    distance=Math.max(0,distance);
+    const focusY=(seated?1.05:1.25)+lift*.35;
+    // Fold the boom upward near walls instead of zooming through the player's head.
+    const clearance=Math.max(0,1-distance/2.7);
+    const height=Math.max(1.62,focusY+.34+radius*Math.sin(pitch),focusY+.42+3*clearance*clearance);
+    camera.position.set(player.x+dx*distance,Math.min(H-.32,height),player.z+dz*distance);
+    sight.start.copy(camera.position);
+    sight.end.set(player.x,focusY,player.z);
+    camera.lookAt(sight.end);
+    for(const {parts,center} of pendants){
+      sight.closestPointToPoint(center,true,nearest);
+      const visible=nearest.distanceToSquared(center)>.48**2;
+      for(const part of parts)part.visible=visible;
+    }
+  }
+
   const batches=new Map();
   group.updateMatrixWorld(true);
   group.traverse(obj=>{
-    if(!obj.isMesh||obj.material.transparent)return;
+    if(!obj.isMesh||obj.material.transparent||obj.userData.pendant)return;
     const key=obj.material.uuid+':'+obj.castShadow;
     if(!batches.has(key))batches.set(key,[]);
     batches.get(key).push(obj);
@@ -337,7 +358,7 @@ export function createCafe(menuItems) {
   }
   setMode('day');
   return {
-    group, update, setMode, seats, colliders,
+    group, update, setMode, seats, colliders, orbit,
     bounds: { x: [-W / 2 + 0.35, W / 2 - 0.35], z: [-D / 2 + 0.35, D / 2 - 0.35] },
   };
 }
