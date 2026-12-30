@@ -5,6 +5,7 @@ services:
     volumes:
       - residents:/data
     environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ICE_SERVERS: ${ICE_SERVERS:-}
   web:
     image: caddy:2-alpine

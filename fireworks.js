@@ -36,8 +36,8 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
 
   // ---------- Shells ----------
   const shells = [];
-  function launch(kind = ['peony', 'ring', 'willow', 'crackle', 'double'][Math.floor(random() * 5)]) {
-    const x = rand(-18, 18), z = rand(-24, -12), top = rand(18, 29), t = flightTime(rand(1.1, 1.6));
+  function launch(kind = ['peony', 'ring', 'willow', 'crackle', 'double'][Math.floor(random() * 5)], origin = null) {
+    const x = origin?.x ?? rand(-18, 18), z = origin?.z ?? rand(-24, -12), top = rand(18, 29) + (origin?.height ?? 0), t = flightTime(rand(1.1, 1.6));
     shells.push({ x, y: 0.5, z, vx: rand(-1.5, 1.5), vy: (2 * (top - 0.5)) / t, a: (2 * (top - 0.5)) / (t * t), t, kind, hue: random() });
   }
 
@@ -76,7 +76,7 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
     flash.position.set(x, y, z + 4);
     flash.color.copy(main);
     flash.intensity = 220;
-    onBurst();
+    onBurst(x, z);
   }
 
   let running = false, wait = 0;

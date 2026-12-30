@@ -1,0 +1,39 @@
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID,scrypt,scryptSync,timingSafeEqual} from 'node:crypto';
+import {promisify} from 'node:util';
+const derive=promisify(scrypt);
+export function accounts(path){
+ const db=new DatabaseSync(path);
+ db.exec('CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE,salt TEXT,hash BLOB,ms INTEGER DEFAULT 0,coins INTEGER DEFAULT 0,bottles INTEGER DEFAULT 0,sips INTEGER DEFAULT 0)');
+ const add=db.prepare('INSERT OR IGNORE INTO users(name,salt,hash) VALUES(?,?,?)');
+ const password=process.env.ADMIN_PASSWORD;
+ if(password){
+  if(password.length<12||password.length>128)throw new Error('ADMIN_PASSWORD must be 12–128 characters');
+  const salt=randomUUID();
+  db.prepare('INSERT INTO users(name,salt,hash) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET salt=excluded.salt,hash=excluded.hash')
+   .run('4k4za',salt,scryptSync(password,salt,64))
+ }else if(!db.prepare('SELECT 1 FROM users WHERE name=?').get('4k4za')){
+  console.warn('Admin login unavailable. Set ADMIN_PASSWORD to initialize the reserved account.')
+ }
+ let busy=0;
+ return {
+  async login({nick,password,register}={}){
+   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<6||password.length>128||busy>=4)return;
+   if(register===true&&nick.toLowerCase()==='4k4za')return;
+   const row=db.prepare('SELECT name,salt,hash FROM users WHERE name=?').get(nick);
+   const salt=row?.salt??randomUUID();
+   busy++;
+   try{
+    const hash=await derive(password,salt,64);
+    if(register===true)return !row&&add.run(nick,salt,hash).changes?nick:null;
+    if(row&&timingSafeEqual(hash,row.hash))return row.name
+   }finally{busy--}
+  },
+  save:db.prepare('UPDATE users SET ms=ms+? WHERE name=?'),
+  board:db.prepare('SELECT name,ms FROM users ORDER BY ms DESC,name LIMIT 100'),
+  stock:db.prepare('SELECT coins,bottles,sips FROM users WHERE name=?'),
+  score:db.prepare('UPDATE users SET coins=coins+1 WHERE name=?'),
+  buy:db.prepare('UPDATE users SET coins=coins-1,bottles=bottles+1 WHERE name=? AND coins>=1'),
+  sip:db.prepare('UPDATE users SET bottles=bottles-(sips=2),sips=(sips+1)%3 WHERE name=? AND bottles>0')
+ }
+}

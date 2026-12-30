@@ -23,6 +23,6 @@ export function positionBadge(id:string,person:T.Group,camera:T.Camera,speaking:
  if(b.name.textContent!==nick)b.name.textContent=nick;
  while(b.messages.length&&b.messages[0].expires<=now)b.messages.shift()!.node.remove();
  b.speaker.hidden=!speaking;point.set(0,1.68,0);person.localToWorld(point);point.y+=.44;point.project(camera);
- b.node.hidden=point.z< -1||point.z>1||Math.abs(point.x)>1||Math.abs(point.y)>1;
+ b.node.hidden=!person.visible||person.parent?.visible===false||point.z< -1||point.z>1||Math.abs(point.x)>1||Math.abs(point.y)>1;
  if(!b.node.hidden)b.node.style.transform='translate('+Math.round((point.x+1)*innerWidth/2)+'px,'+Math.round((1-point.y)*innerHeight/2)+'px) translate(-50%,-100%)';
 }

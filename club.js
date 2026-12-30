@@ -335,7 +335,7 @@ export function createClub(THREE, { name = 'Club Violet' } = {}) {
         h = hue + ((x + z) % 3) * 0.12;
         l = lit ? 0.38 + pulse * 0.2 : 0.07;
       }
-      tiles.setColorAt(i, col.setHSL(((h % 1) + 1) % 1, 0.95, on ? l : 0.03));
+      tiles.setColorAt(i, col.setHSL(((h % 1) + 1) % 1, 0.95, on && state.floor !== false ? l : 0.03));
     }
     tiles.instanceColor.needsUpdate = true;
 
@@ -354,7 +354,7 @@ export function createClub(THREE, { name = 'Club Violet' } = {}) {
 
     const angle = time * (chill ? 0.12 : 0.35);
     ball.rotation.y = angle;
-    dots.visible = state.lights;
+    dots.visible = state.lights && state.disco !== false;
     moveDots(angle);
     dots.material.color.setHSL(hue, 0.35, 0.75);
 
@@ -384,7 +384,7 @@ export function createClub(THREE, { name = 'Club Violet' } = {}) {
   }
 
   return {
-    group, update, colliders, seats,
+    group, update, colliders, seats, state,
     size: { width: W, depth: D, height: H },
     danceFloor: { x: 0, z: FZ, size: N * TILE },
     setScreenText: t => { screenText = String(t); },

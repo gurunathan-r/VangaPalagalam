@@ -1,3 +1,7 @@
+import {phones} from './phone.mjs';
+import {exterior,timetable,cityStop} from './rail/route.mjs';
+import {railService} from './rail/service.mjs';
+import {arenaExit,insideArenaPad} from './arena-site.mjs';
 import {northernLimit} from './concert-site.mjs';
 import {createServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
@@ -10,9 +14,21 @@ import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../dist/',import.meta.url)),db=process.env.RESIDENTS_FILE||fileURLToPath(new URL('./residents.json',import.meta.url));
 const homes=existsSync(db)?JSON.parse(readFileSync(db,'utf8')):{};
+import {accounts} from './accounts.mjs';
+const users=accounts(db+'.sqlite');
+const show={...defaults};
+import {defaults,updateShow} from './show.mjs';
+function checkpoint(r){
+ if(!r)return;
+ const now=performance.now();
+ users.save.run(Math.round(now-r.start),r.p.nick);r.start=now
+}
+function flush(){for(const r of residents.values())checkpoint(r)}
+setInterval(flush,5000).unref();
+for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{flush();process.exit()});
 const residents=new Map();
 let concertEpoch=0;
-import {joinMedia,changeMedia,mediaRequest} from './room-media.mjs';
+import {stagePlayback,joinMedia,changeMedia,mediaRequest} from './room-media.mjs';
 let arenaRound=null,arenaDeadline=0;
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary','.png':'image/png','.mp3':'audio/mpeg','.mp4':'video/mp4'};
 const handler=(req,res)=>{
@@ -46,11 +62,17 @@ const server=secure?createHttpsServer(lanTls(),handler):createServer(handler);
 const sockets=new WebSocketServer({server,path:'/live',maxPayload:16384});
 const clean=v=>String(v||'').slice(0,160).replace(/\b(fuck\w*|shit\w*|bitch\w*)\b/gi,'•••').trim();
 const send=(s,type,data)=>{if(s.readyState===1)s.send(JSON.stringify({type,data}))};
+const phone=phones(residents,send,clean);
+const rail=railService(residents,(socket,type,data)=>{
+ send(socket,type,data);
+ if(type==='rail-stop'&&data.space==='street')joinMedia(socket,'street',send)
+},clean);
+setInterval(rail.tick,100).unref();
 const near=(a,b)=>a.space===b.space&&Math.hypot(a.x-b.x,a.z-b.z)<18;
 const actions=['Stand','Dance','Clap','Laugh','Wave','Sit','Point','Salute','Cheer','Shuffle','Kuthu step','Disco point','Running man','Bhangra bounce','Twist','Charleston','Robot','Heel tap','Arm wave','Floss','Spin','Bow','Shrug','Facepalm'];
 const spaces=['street','amber','ivy','club','cafe','library','station','theater'];
 function updateArenaQueue(){
- const waiting=[...residents.values()].filter(({p})=>p.space==='street'&&Math.abs(p.x+65)<=3.5&&Math.abs(p.z-32)<=2.5);
+ const waiting=[...residents.values()].filter(({p})=>p.space==='street'&&insideArenaPad(p.x,p.z));
  const now=Date.now();
  if(arenaRound||!waiting.length)arenaDeadline=0;
  else if(!arenaDeadline&&(waiting.length>=2||waiting.some(r=>r.arenaRequested)))arenaDeadline=now+10000;
@@ -78,7 +100,7 @@ function updateArenaQueue(){
  })
 }
 function returnToCity({p,socket},won){
- p.entry=(p.entry||0)+1;p.space='street';p.x=won?0:-3;p.z=6;
+ p.entry=(p.entry||0)+1;p.space='street';p.x=arenaExit.x+(won?1:-1);p.z=arenaExit.z;
  p.item='hand';p.hit=p.landedHit=null;p.lift=0;p.action='Stand';
  send(socket,'arena-return',{x:p.x,z:p.z,won})
 }
@@ -105,18 +127,72 @@ function withinHug(a,b){
 sockets.on('connection',(socket,req)=>{
  if(residents.size>=36){socket.close(1013);return}
  if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host){socket.close(1008);return}
+ let alive=true;
+ socket.on('pong',()=>{alive=true});
+ const heartbeat=setInterval(()=>{
+  if(!alive)return socket.terminate();
+  alive=false;socket.ping()
+ },15000);
+ socket.on('close',()=>clearInterval(heartbeat));
  const id=randomUUID();let identity='',lastBat=0,lastShot=0,lastChat=0,lastTick=0,budget=0,windowStart=0;
  const p={id,item:'hand',nick:'Resident',space:'street',x:0,z:0,yaw:0,style:{},action:'Stand',voice:false,speaking:false};
- socket.on('error',()=>{});socket.on('message',raw=>{
+ let lastBoard=0,pending=false,retry=0;
+ const stock=()=>send(socket,'stock',users.stock.get(p.nick));
+ socket.on('error',()=>{});socket.on('message',async raw=>{
  let event;try{event=JSON.parse(raw)}catch{return}if(!event||typeof event!=='object')return;
  const now=Date.now();if(now-windowStart>1000){budget=0;windowStart=now}if(++budget>60)return;
  const {type,data}=event;
- if(type==='join'&&!identity&&typeof data?.token==='string'&&/^[a-f0-9-]{36}$/.test(data.token)){
- identity=createHash('sha256').update(data.token).digest('hex');p.nick=clean(data.nick).slice(0,22)||'Resident';
+ if(type==='join'&&!identity&&!pending&&now>=retry){
+ pending=true;retry=now+1500;
+ const name=await users.login(data??{}).catch(()=>null);
+ pending=false;
+ if(socket.readyState!==1)return;
+ if(!name||residents.size>=36||Array.from(residents.values()).some(r=>r.p.nick===name)){
+ send(socket,'denied',name?'Account already online or city full.':'Check login or choose an unused username.');return}
+ identity=createHash('sha256').update('account:'+name.toLowerCase()).digest('hex');p.nick=name;p.admin=name==='4k4za';
  const colors=new Set(Array.from(residents.values(),r=>r.color));let color=0;while(colors.has(color))color++;
  if(!residents.size)concertEpoch=Date.now();
- const uploadKey=randomUUID();residents.set(id,{uploadKey,socket,p,color,building:homes[identity]?.building});send(socket,'welcome',{concertEpoch,uploadKey,id,color,home:homes[identity]||null,ice:process.env.ICE_SERVERS?JSON.parse(process.env.ICE_SERVERS):[{urls:'stun:stun.l.google.com:19302'}]});return}
+ const uploadKey=randomUUID();residents.set(id,{start:performance.now(),uploadKey,socket,p,color,building:homes[identity]?.building});send(socket,'welcome',{time:Date.now(),show,admin:p.admin,stock:users.stock.get(name),concertEpoch,uploadKey,id,color,home:homes[identity]||null,ice:process.env.ICE_SERVERS?JSON.parse(process.env.ICE_SERVERS):[{urls:'stun:stun.l.google.com:19302'}]});return}
  if(!identity)return;
+ if(type==='phone'){phone.handle(id,data);return}
+ if(type==='rail'){rail.request(p,data);return}
+ if((p.space==='ride'||p.space==='hall')&&['enter','arena-queue','hug-request','hug-answer'].includes(type))return;
+ if(type==='board'&&now-lastBoard>1000){lastBoard=now;flush();send(socket,'board',users.board.all());return}
+ if(type==='buy'){users.buy.run(p.nick);stock();return}
+ if(type==='admin'&&p.admin&&data){
+  const status=message=>send(socket,'admin-status',message);
+  if(data.target!==undefined){
+   const target=residents.get(data.target);
+   if(!target||target.p.admin)return status('Select another online player.');
+   const name=target.p.nick;
+   if(data.disconnect===true){
+    target.socket.close(4001,'Disconnected by admin');status('Disconnected '+name)
+   }else if(typeof data.quiet==='boolean'){
+    target.quiet=data.quiet;
+    send(target.socket,'notice',data.quiet?'Room chat muted by admin.':'Room chat restored.');
+    status(name+(data.quiet?' · Room chat muted':' · Room chat restored'))
+   }else if(typeof data.note==='string'&&clean(data.note)){
+    send(target.socket,'announcement','Private · '+clean(data.note));
+    status('Sent to '+name)
+   }
+   return
+  }
+  updateShow(show,data,now);
+  if(data.stage===true||data.club===true)stagePlayback(true,residents,send);
+  if(['auto','day','sunset','night'].includes(data.sky))show.sky=data.sky;
+  if([900,5000,15000].includes(data.slow))show.slow=data.slow;
+  if(typeof data.pin==='string')show.pin=clean(data.pin);
+  const message=typeof data.message==='string'?clean(data.message):'';
+  for(const r of residents.values()){
+   send(r.socket,'show',show);
+   if(message)send(r.socket,'broadcast',message)
+  }
+  status(message?'Sent to everyone':data.burst?'Fireworks launched':data.burst===false?'Stopped · scheduled fireworks off':'Settings updated');
+  return
+ }
+ if(type==='media'&&p.space==='club'&&!p.admin)return;
+ if((type==='equip'&&data==='compa'||type==='move'&&data?.item==='compa')&&!users.stock.get(p.nick).bottles)p.item='hand';
+
  if(type==='media'){changeMedia(p.space,data,residents,send);return}
  if(type==='hug-request'){
   if(hugInvites.has(id)){send(socket,'notice','You already have a pending hug request.');return}
@@ -148,17 +224,18 @@ sockets.on('connection',(socket,req)=>{
  if(type==='arena-queue'){
   if(p.space!=='street')return;
   // The interaction can arrive before the first periodic movement update.
-  if(data&&Number.isFinite(data.x)&&Number.isFinite(data.z)&&Math.abs(data.x+65)<=3.5&&Math.abs(data.z-32)<=2.5){
+  if(data&&Number.isFinite(data.x)&&Number.isFinite(data.z)&&insideArenaPad(data.x,data.z)){
    p.x=data.x;p.z=data.z
   }
-  if(Math.abs(p.x+65)>3.5||Math.abs(p.z-32)>2.5){send(socket,'notice','Stand on the marked Bat Arena pad to join.');return}
+  if(!insideArenaPad(p.x,p.z)){send(socket,'notice','Stand on the marked Bat Arena pad to join.');return}
   residents.get(id).arenaRequested=true;
   residents.get(id).queueStatus=null;
   updateArenaQueue();return
  }
- if(type==='action'&&actions.includes(data)){p.action=data;return}
- if(type==='equip'&&['hand','bat','popcorn','compa'].includes(data)){p.item=data==='bat'&&p.space!=='street'&&p.space!=='arena'?'hand':data;return}
+ if(type==='action'&&p.space!=='ride'&&actions.includes(data)){p.action=data;return}
+ if(type==='equip'&&['hand','bat','popcorn','compa'].includes(data)&& (data!=='compa'||users.stock.get(p.nick).bottles)){p.item=data==='bat'&&p.space!=='street'&&p.space!=='arena'?'hand':data;return}
  if(type==='compaDrink'&&p.item==='compa'){
+  if(!users.sip.run(p.nick).changes)return;stock();
   for(const other of residents.values())if(other.p.id!==id&&other.p.space===p.space)send(other.socket,type,{id,space:p.space,item:5});
   return
  }
@@ -192,7 +269,13 @@ sockets.on('connection',(socket,req)=>{
  }
  if(type==='basketball'&&p.space==='street'&&Math.abs(p.x+65)<=12&&Math.abs(p.z+22)<=7&&Number.isFinite(data?.yaw)&&now-lastShot>=600){
   lastShot=now;
-  for(const other of residents.values())if(other.p.space==='street'&&other.p.id!==id)send(other.socket,'basketball',{x:p.x,y:1.59+(p.lift||0),z:p.z,yaw:data.yaw});
+  const power=Number.isFinite(data.power)?Math.min(1.4,Math.max(.6,data.power)):1;
+  const dx=-Math.sin(data.yaw),dz=-Math.cos(data.yaw),rim=dx>0?-52.9:-77.1;
+  const range=Math.max(1,Math.hypot(rim-p.x,-22-p.z))*power;
+  if(Math.hypot(p.x+dx*range-rim,p.z+dz*range+22)<.18){
+   users.score.run(p.nick);stock();setTimeout(()=>send(socket,'basket',null),1120)
+  }
+  for(const other of residents.values())if(other.p.space==='street'&&other.p.id!==id)send(other.socket,'basketball',{power,x:p.x,y:1.59+(p.lift||0),z:p.z,yaw:data.yaw});
   return
  }
  if(type==='claim'&&['amber','ivy'].includes(p.space)){if(!homes[identity]){homes[identity]={id:'home:'+randomUUID(),building:p.space};try{writeFileSync(db+'.tmp',JSON.stringify(homes));renameSync(db+'.tmp',db)}catch{delete homes[identity];send(socket,'notice','Could not save the apartment.');return}}
@@ -213,8 +296,9 @@ sockets.on('connection',(socket,req)=>{
   p.entry=(p.entry||0)+1;p.space=data;joinMedia(socket,data,send);if(data!=='street'&&data!=='arena'&&p.item==='bat')p.item='hand';p.hit=p.landedHit=null;p.lift=0;if(data!=='theater')p.x=p.z=0;p.speaking=false;send(socket,'entered',data);if(leavingArena&&arenaRound){arenaRound.alive.delete(id);finishArena()}return
  }
  if(type==='move'&&now-lastTick>65&&data&&(!data.space||data.space===p.space)&&[data.x,data.z,data.yaw].every(Number.isFinite)){
- if(['hand','bat','popcorn','compa'].includes(data.item))p.item=data.item==='bat'&&p.space!=='street'&&p.space!=='arena'?'hand':data.item;
- lastTick=now;if(p.hit&&data.landedHit===p.hit)p.landedHit=p.hit;p.speaking=p.voice&&data.speaking===true;p.x=Math.max(-90,Math.min(90,data.x));p.z=Math.max(northernLimit(p.x),Math.min(51,data.z));p.yaw=data.yaw;p.lift=Number.isFinite(data.lift)?Math.max(0,Math.min(2.4,data.lift)):0;p.action=actions.includes(data.action)?data.action:'Stand';
+ if(['hand','bat','popcorn','compa'].includes(data.item)&&(data.item!=='compa'||users.stock.get(p.nick).bottles))p.item=data.item==='bat'&&p.space!=='street'&&p.space!=='arena'?'hand':data.item;
+ lastTick=now;if(p.hit&&data.landedHit===p.hit)p.landedHit=p.hit;p.speaking=p.voice&&data.speaking===true;if(p.space!=='ride'&&p.game==null){p.x=Math.max(-90,Math.min(90,data.x));p.z=Math.max(northernLimit(p.x),Math.min(51,data.z))}p.yaw=data.yaw;p.lift=Number.isFinite(data.lift)?Math.max(0,Math.min(2.4,data.lift)):0;p.action=actions.includes(data.action)?data.action:'Stand';
+ if(p.space==='ride')rail.walk(p,data);
  if(p.space==='arena'&&
     (Math.abs(p.x)>9||Math.abs(p.z)>7)&&arenaRound?.alive.delete(id)){
   returnToCity(residents.get(id),false);
@@ -223,17 +307,31 @@ sockets.on('connection',(socket,req)=>{
  for(const [k,max] of Object.entries({head:5,body:2,glasses:6,outfit:5,footwear:5,hair:5,skin:5,shirt:5,pants:5,shoes:5}))if(Number.isInteger(data.style?.[k])&&data.style[k]>=0&&data.style[k]<max)p.style[k]=data.style[k];
  }else if(type==='voice'){p.voice=data===true;if(!p.voice)p.speaking=false}
  else if(type==='signal'&&p.voice&&data){const other=residents.get(data.to);if(other?.p.voice&&near(p,other.p))send(other.socket,'signal',{from:id,space:p.space,packet:data.packet})}
- else if(type==='chat'&&typeof data==='string'&&now-lastChat>900){lastChat=now;const text=clean(data);if(text)for(const other of residents.values())if(other.p.space===p.space)send(other.socket,'chat',{from:id,nick:p.nick,text})}
+ else if(type==='chat'&&typeof data==='string'){
+  if(residents.get(id)?.quiet)return send(socket,'notice','Room chat muted by admin.');
+  const remaining=(p.admin?900:show.slow)-(now-lastChat);
+  if(remaining>0)return send(socket,'notice','Wait '+Math.ceil(remaining/1000)+'s before chatting again.');
+  lastChat=now;const text=clean(data);if(text)for(const other of residents.values())if(other.p.space===p.space)send(other.socket,'chat',{from:id,nick:p.nick,text})}
  });
- socket.on('close',()=>{if(hugInvites.has(id))clearHug(hugInvites.get(id),'Hug request ended.');residents.delete(id);if(arenaRound?.alive.delete(id))finishArena()})
+ socket.on('close',()=>{phone.leave(id);rail.leave(p);checkpoint(residents.get(id));if(hugInvites.has(id))clearHug(hugInvites.get(id),'Hug request ended.');residents.delete(id);if(arenaRound?.alive.delete(id))finishArena()})
 });
 setInterval(updateArenaQueue,250).unref();
-setInterval(()=>{for(const {p,socket} of residents.values())send(socket,'people',[...residents.values()].map(e=>e.p).filter(other=>other.space===p.space))},100).unref();
+setInterval(()=>{
+ const passengers=[...residents.values()].map(r=>r.p);
+ const {x}=timetable(Date.now()/1000),world=exterior(x);
+ const cx=world==='street'?-64-(x-cityStop):x,cz=world==='street'?36.7:-20;
+ const nearby=p=>p.space===world&&Math.hypot(p.x-cx,p.z-cz)<65;
+ for(const {p,socket} of residents.values()){
+  const platformView=nearby(p);
+  send(socket,'people',passengers.filter(other=>other.space===p.space||
+   (p.space==='ride'&&nearby(other))||(platformView&&other.space==='ride')))
+ }
+},100).unref();
 setInterval(()=>{
  const dots=Array.from(residents.values(),({p,color,building})=>({
-  id:p.id,nick:p.nick,color,space:p.space.startsWith('home:')?building:p.space,
-  x:p.space==='street'?p.x:0,z:p.space==='street'?p.z:0
+  id:p.id,nick:p.nick,busy:phone.busy(p.id),color,space:p.space.startsWith('home:')?building:p.space,
+  x:p.space==='street'||p.space==='hall'?p.x:0,z:p.space==='street'||p.space==='hall'?p.z:0
  }));
- for(const {socket} of residents.values())send(socket,'map',dots)
+ for(const {socket,p} of residents.values())send(socket,'map',p.admin?dots.map(d=>({...d,quiet:!!residents.get(d.id)?.quiet})):dots)
 },300).unref();
 server.listen(Number(process.env.PORT||2567),process.env.HOST||'0.0.0.0',()=>{const scheme=secure?'https':'http';for(const host of ['localhost',...lanAddresses()])console.log(scheme+'://'+host+':'+server.address().port);});

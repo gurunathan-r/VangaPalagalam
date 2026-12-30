@@ -90,3 +90,91 @@ body:not(:has(.cinema-focus)) .theater-controls > :not(:first-child){display:non
 #loading[aria-busy=true] progress{accent-color:#ffe9a9}
 
 .theater-controls{flex-wrap:wrap;width:max-content}.room-playback:not([hidden]){display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}.room-playback input[type=range]{width:min(26vw,145px)}
+
+.city-dialog{width:min(370px,92vw);background:#fffbef;color:#213d39;border:0;border-radius:22px;padding:28px;box-shadow:0 18px 70px #15291d44}
+.city-dialog::backdrop{background:#142f29ab;backdrop-filter:blur(10px)}
+.city-dialog h2{font:30px Georgia;margin:0 0 20px}
+.city-dialog label,.city-dialog input,.city-dialog select,.city-dialog button{display:block;width:100%;max-width:none;margin:9px 0}
+.city-dialog input,.city-dialog select,.city-dialog button{padding:12px;border-radius:10px}
+.city-dialog button,#strength{background:#213d39;color:#fff7d6}
+#error{color:#97392b}
+#leaders{max-height:55vh;overflow:auto;line-height:2;font-variant-numeric:tabular-nums}
+#strength{padding:8px;border-radius:10px}
+#power{display:block;width:110px;accent-color:#efbc64}
+#admin[hidden],#strength[hidden],#styles[hidden]{display:none!important}
+#rail-game{position:fixed;z-index:25;left:14px;top:16%;width:min(315px,86vw);max-height:66dvh;overflow:auto;border:1px solid #ffdfa576;border-radius:18px;background:#112735f5;color:#fff6da;padding:18px;box-shadow:0 8px 36px #0004;overflow-wrap:anywhere}
+#rail-game strong{color:#ffd083;font:600 18px Georgia}
+#rail-game p{white-space:pre-line;line-height:1.5}
+#rail-game button{padding:8px 12px;margin:3px;border-radius:9px;background:#f6c573;color:#172e35}
+#rail-game button:disabled{opacity:.6}
+#rail-game .clues{max-height:16vh;overflow:auto;line-height:1.5;color:#c6ece8}
+#rail-game input{width:65%}
+@media(max-width:700px){#rail-game{top:auto;bottom:5px;max-height:40vh}}
+.mini-map[hidden]{display:none}
+.mini-map.expanded{width:min(520px,84vw);z-index:29}
+.playing-rail-game #hud,.playing-rail-game #joy,.playing-rail-game footer{display:none}
+.ph.open{width:min(320px,94vw);max-height:92dvh;right:3vw;bottom:4dvh;box-sizing:border-box}
+.ph.open .ph-bar{align-items:center;padding:5px 12px}
+.ph.open .dismiss{padding:1px 10px;font-size:22px}
+.ph.open canvas.view,.ph.open img.shot{object-fit:contain;background:#171b22}
+.ph.open .private-log{width:100%;overflow:auto;flex:1;min-height:45px;overflow-wrap:anywhere;user-select:text}
+.ph.open .private-log div{padding:7px 9px;margin:5px 0;border-radius:12px;background:#283843}
+.ph.open input{min-width:0;flex:1;width:auto;max-width:none;padding:9px;border-radius:10px}
+.ph.open .peer{font-size:20px;overflow-wrap:anywhere}
+.ph.open .who{gap:5px;overflow-wrap:anywhere;text-align:left}
+.ph.open .row{gap:5px}
+.ph.open .row button:not(.shutter){padding:9px}
+.ph.open .ph-home{height:12px!important}
+.playing-rail-game #gameui header,.playing-rail-game #open-map,.playing-rail-game #gameui aside,.table-cut #roomchat,.table-cut .overhead{display:none}
+.table-cut::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:23;border-block:5vh solid #090b0e}
+
+#controls:not([hidden]){position:fixed;z-index:42;left:12px;top:12px;width:min(318px,78vw);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;color:#fff8e7;background:#102f30f7;border:1px solid #ffffff30;border-radius:18px;box-shadow:0 14px 38px #071c2445;overflow:hidden;font:14px system-ui}
+#controls .admin-head,#controls label,#controls .admin-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.admin-head{padding:12px 15px;background:#184343;font-size:18px}
+.admin-body{overflow:auto;padding:13px 15px;overscroll-behavior:contain}
+#controls h3{font:600 12px system-ui;text-transform:uppercase;letter-spacing:.11em;color:#f8c973;margin:16px 0 8px}
+#controls button,#controls input,#controls select{border:1px solid #ffffff22;background:#25494a;color:#fff8e7;border-radius:9px;padding:9px 8px;font:500 12px system-ui;max-width:none;min-width:0;box-sizing:border-box}
+#controls button:hover{background:#386062}
+#controls button:disabled{opacity:.45}
+#controls input,#controls select{background:#102628;font-size:14px}
+#controls input::placeholder{color:#b9cccb}
+#controls input,#admin-player,#controls #burst{width:100%}
+#controls .admin-row{flex-wrap:wrap;margin-top:7px}
+#controls .admin-row button{flex:1 0 auto}
+#controls button[aria-pressed]::before{content:'○ ';font-weight:bold}
+#controls button[aria-pressed=true]::before{content:'● '}
+#controls button[aria-pressed=true]{background:#206353;color:#c3ffe4}
+#controls #admin-kick{color:#ffbfae}
+#controls #burst,#controls #admin-unpin{margin-top:8px}
+#controls #burst{background:#fac774;color:#142f30;font-weight:700}
+#controls label{margin:10px 0 0}
+#controls label select{width:56%}
+#admin-count,#admin-feedback{color:#a9e6d5;font-size:12px}
+#admin-feedback{padding:10px 15px;border-top:1px solid #ffffff26}
+#city-notices{
+ position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+ width:min(520px,calc(100vw - 480px));display:grid;justify-items:center;gap:8px;
+ z-index:45;pointer-events:none;text-align:center;overflow-wrap:anywhere;
+}
+#city-notices>div{max-width:100%;min-width:0;padding:10px 18px;border-radius:14px;box-shadow:0 5px 20px #081b2638}
+#server-banner{background:#102f30f7;color:#fff9e9;border:1px solid #ffca69;font:600 clamp(15px,1.6vw,19px)/1.35 system-ui}
+#server-banner strong{display:block;color:#ffca69;font:700 11px system-ui;text-transform:uppercase;letter-spacing:.12em;margin-bottom:4px}
+#pinned{background:#ffda90;color:#20342d;font-weight:600}
+@media(max-width:800px){
+ #city-notices{width:94vw}
+ #server-banner[hidden]+#pinned{margin-top:18dvh;max-width:76vw}
+}
+@media(max-width:700px){#controls:not([hidden]){max-height:68dvh;left:6px;top:6px}}
+
+#gameui header{
+  width:min(210px,46vw);
+  padding:7px 12px 9px;
+  background:rgba(12,34,35,.91);
+  border:1px solid #fff8e72b;
+  border-radius:16px;
+  color:#fff8e7;
+  pointer-events:none;
+}
+#gameui header h1{margin:0;line-height:0}
+#gameui header img{display:block;width:100%;height:auto}
+#gameui #location{display:block;margin-top:3px;text-align:center;font-size:clamp(10px,2.6vw,12px)}

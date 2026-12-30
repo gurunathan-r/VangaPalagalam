@@ -70,7 +70,15 @@ export class ClubRadio{
    readTrack(path.split('/').pop()!.replace(/\.[^.]+$/,''),url)
   )).then(items=>{this.tracks.unshift(...items.filter((t):t is Track=>!!t));this.sync(true)});
  }
+ private venue='';
+ private stageOn=true;
+ private clubOn=true;
+ venues(stage:boolean,club:boolean){
+  if(stage===this.stageOn&&club===this.clubOn)return;
+  this.stageOn=stage;this.clubOn=club;this.sync(true)
+ }
  enter(space:string){
+  this.venue=space;
   const active=space==='club'||space==='street';this.mix.setSpace(space);
   document.getElementById('concert-mute')!.hidden=space!=='street';
   this.active=active;document.getElementById('club-radio')!.hidden=space!=='club';
@@ -82,7 +90,7 @@ export class ClubRadio{
   this.sync(true)
  }
  private sync(force:boolean){
-  if(!this.active){this.player.pause();return}
+  if(!this.active||!(this.venue==='club'?this.clubOn:this.stageOn)){this.player.pause();return}
   this.player.muted=this.muted;
   const state=this.shared.state;
   const status=document.getElementById('track')!;

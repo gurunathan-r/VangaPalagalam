@@ -16,7 +16,7 @@ A small multiplayer 3D city game built with Three.js, Vite and Node. Choose a ni
 ## City activities
 
 - **Compa stall** at Market Square sells cold cola for two game coins. You start with ten coins and earn two for each basket you score.
-- **Bat Arena**: join a queue on the pad outside the arena, then swing the bat at other players. Bats work outdoors only.
+- **Bat Arena**: join a queue on the pad east of the West End basketball court, then swing the bat at other players. Bats work outdoors only.
 - **Apartment**: claim a private apartment inside either residence lobby. A solo apartment key stays in this browser. Online residences are separate and saved on the server.
 - **City passport** gives you three activities each local calendar day. Open it to see the stops and travel to their entrances. Complete all three to collect the featured venue's postcard. The route rotates through seven postcards over the week. Stamps and postcards are saved in this browser and work in solo play.
 
@@ -26,7 +26,7 @@ The theater plays a default film, **operation-mole.mp4**, streamed from `public/
 
 ## Multiplayer
 
-Multiplayer uses Node 22.12+, WebSockets and WebRTC. Run `npm ci`, `npm run build` and `npm start`, then open https://localhost:2567 and use Neighbors → Connect. Other players join the same server. Host behind HTTPS with WebSocket upgrades for microphone access on phones. Use **Enable voice** to opt in. Voice connects listeners in the same space within 18 metres. Changing rooms stops the microphone. Set `ICE_SERVERS` to a JSON array of `RTCIceServer` objects including your TURN service for clients behind restrictive NATs. `PORT` defaults to 2567. Persist `server/residents.json` across deployments. Online residences are linked to a guest key saved in the player's browser.
+Multiplayer uses Node 22.13+, WebSockets and WebRTC. Run `npm ci`, `npm run build` and `npm start`, then open https://localhost:2567 and use Neighbors → Connect. Other players join the same server. Host behind HTTPS with WebSocket upgrades for microphone access on phones. Use **Enable voice** to opt in. Voice connects listeners in the same space within 18 metres. Changing rooms stops the microphone. Set `ICE_SERVERS` to a JSON array of `RTCIceServer` objects including your TURN service for clients behind restrictive NATs. `PORT` defaults to 2567. Persist `server/residents.json` across deployments. Online residences are linked to a guest key saved in the player's browser.
 
 ## Club Violet music
 
@@ -69,4 +69,33 @@ python3 scripts/standalone.py   # after the Vite build, regenerates the single-f
 
 ## Not tracked by git
 
-Large media files are ignored so the repository stays light. See `.gitignore`; this includes `public/movies/operation-mole.mp4` and `public/music/concert-sub.mp3`. Provide them locally or via your deployment when needed.
+Large media files are ignored so the repository stays light. See `.gitignore`; this includes `public/movies/operation-mole.mp4`, `public/music/visual-uday-mashup-2026.mp3` and `public/music/concert-sub.mp3`. Provide them locally or via your deployment when needed.
+
+## City accounts
+
+Use Node 22.13 or newer with built-in SQLite. Run `npm run build` and `npm start`, then open the hosted HTTPS page. Choose Create account once, then sign in with the same username and password. Usernames are case insensitive. Sign out under Neighbors before switching devices.
+
+The city stores accounts, playtime and Compa inventory in `server/residents.json.sqlite` by default, or next to `RESIDENTS_FILE` with the suffix `.sqlite`. Docker Compose keeps both files on the residents volume. Back up both files with the server stopped. Keep the volume when rebuilding. Playtime counts connected time including the wardrobe and idle time, with checkpoints every five seconds and on disconnect or normal shutdown.
+
+Set `ADMIN_PASSWORD` in your host's secrets or a local, untracked Compose `.env` file before the first deployment. Use a unique 12–128 character password. On startup this creates or updates the reserved 4k4za account without changing playtime or inventory. Without this setting an existing password remains valid and a new database has no admin login.
+
+The reserved 4k4za account can broadcast messages, launch fireworks and pause or resume the stage performer and shared club soundtrack. On West End Court, aim at a hoop and adjust Power. 100% uses the distance to the hoop. Each basket earns one coin, enough for one Compa at Market Square.
+
+## TL-204 and Games Arena
+
+Open the city map and pick **Arena train** to reach the platform behind West End Station. Press **E** or tap **Board** while the doors are open. The train waits 30 seconds at each end and runs for 15 seconds through the tunnel. Walk through both coaches with WASD or the joystick. Face a bench and press E to sit, then press E or move to stand. When the doors are open, press E by a doorway or use Get off. Staying aboard takes you back on the next trip. The return service leaves from the same arena platform.
+
+Follow the ramp east, then head toward the numbered tables or the purple Imposter room. Press **E** nearby to join. Unlock the mouse with **L** for menus. Use **Leave game** to stand up. The arena guide expands when clicked.
+
+- Balloon Drop has separate tables for 2, 4, 8 and 10. Two seated players can start. On your turn, pull the lever before the 15-second timer expires or the server pulls for you. The last intact balloon wins.
+- Guess the Imposter needs 3–10 players. Discuss your private words in the game panel for two minutes. Vote within 30 seconds. A tie lets the imposter escape. The reveal lasts 12 seconds.
+
+The existing city server runs the train and all games. Active rounds and passenger positions are temporary. Run `node scripts/rail-test.mjs` for server simulations and `node scripts/rail-assets.mjs` for model and animation checks.
+
+## Phone
+
+Press P or click **Phone**. Choose **Call** and pick an online player anywhere on the server. Only the two participants can send and receive call messages after acceptance. Text passes through the game server and is discarded when the call ends. Use **Enable mic** to speak. Proximity voice pauses during the call and resumes afterward if previously active. Closing the phone keeps the call active. Use **Hang up** to end it.
+
+The camera captures the rendered world without the HUD. Drag the world to frame the shot, select 1× or 2× zoom, then press the shutter to download a watermarked JPEG. The latest 12 shots stay in the phone gallery until reload. No photos are uploaded. Use HTTPS for microphone access and configure ICE_SERVERS with TURN for players behind restrictive networks.
+
+Run `node scripts/phone-test.mjs` to check call acceptance, message isolation and disconnect handling.

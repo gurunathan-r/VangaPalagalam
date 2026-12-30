@@ -1,4 +1,4 @@
-import {marketStock,buyBottle,earnBasketCoins} from './market-stock';
+import {marketStock,buyBottle} from './market-stock';
 import * as T from 'three';
 import {dress,pose,initial} from './avatar';
 import books from './library-books.json';
@@ -110,11 +110,11 @@ export function townActivities(scene:T.Scene,pauseInput:()=>void,resumeInput:()=
  }
  function market(){
   const {coins}=marketStock();
-  const options:Choice[]=coins>=2?[['Buy a bottle · 2 coins',()=>{
+  const options:Choice[]=coins>=1?[['Buy a bottle · 1 coin',()=>{
    if(!buyBottle()){market();return}
    close();onPurchase();notify('Compa added to inventory · '+marketStock().coins+' coins left')
   }]]:[];
-  panel('Compa stall','Cold cola · 2 coins a bottle. You have '+coins+' coins.'+(coins<2?' Score a basket at West End Court to earn 2 coins.':''),options)
+  panel('Compa stall','Cold cola · 1 coin a bottle. You have '+coins+' coins.'+(coins<1?' Score a basket at West End Court to earn 1 coin.':''),options)
  }
  const residents=[
   {room:'cafe',name:'Mira',x:.4,z:-6.28,chat:cafe},
@@ -125,7 +125,7 @@ export function townActivities(scene:T.Scene,pauseInput:()=>void,resumeInput:()=
   g.userData.floorY=n.room==='cafe'?0:.1;g.position.set(n.x,g.userData.floorY,n.z);g.visible=n.room===space;if(n.room==='street')g.rotation.y=Math.PI;scene.add(g);return {...n,g}
  });
  return {
-  earnBasket:earnBasketCoins,
+
   animate(t:number,dt:number){for(const {g} of residents)if(g.visible)pose(g,'Stand',t,0,dt)},
   enter(id:string){close();if(book&&id!=='library'){book=undefined;notify('Your library book was returned.')}space=id;for(const n of residents)n.g.visible=n.room===id},
   stand(){if(reading)close()},

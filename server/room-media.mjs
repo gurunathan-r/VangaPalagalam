@@ -65,3 +65,8 @@ export async function mediaRequest(req,res,residents){
  if(req.method==='HEAD'){res.end();return}
  const stream=createReadStream(file.path,{start,end});res.on('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res)
 }
+
+export function stagePlayback(playing,residents,send){
+ const current=snapshot(rooms.get('club'));
+ changeMedia('club',{...current,playing},residents,send)
+}

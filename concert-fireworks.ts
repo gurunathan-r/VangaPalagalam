@@ -43,3 +43,43 @@ export function concertFireworks(stage:T.Group,onBurst:()=>void,beatOffset:(seco
   }
  }
 }
+
+// Use one particle pool for the whole skyline, even during simultaneous volleys.
+export function manualFireworks(scene:T.Scene,stage:{x:number,z:number},sound:(distance:number)=>void){
+ let seed=0,id=0,frame=0;
+ const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ let nearest=Infinity;
+ const ear=new T.Vector3();
+ const fx=createFireworks(T,{random,max:14000,onBurst:(x:number,z:number)=>{
+  nearest=Math.min(nearest,Math.hypot(ear.x-x,ear.z-z))
+ }});
+ scene.add(fx.group);fx.group.visible=false;
+ return (s:typeof import('./server/show.mjs').defaults,clock:number,world:string,listener:T.Vector3)=>{
+  const age=clock-s.burst/1000;
+  if(!s.burst||age<0||age>=s.duration+3||!(world==='street'||(s.citywide&&world==='hall'))){
+   if(id){fx.reset();fx.group.visible=false;id=0}
+   return false
+  }
+  const target=Math.floor(age*fps)+1;
+  if(id!==s.burst||frame>target||target-frame>fps*6){
+   id=s.burst;fx.reset();fx.group.visible=true;
+   frame=Math.max(0,target-6*fps)
+  }
+  ear.copy(listener);nearest=Infinity;
+  const audible=target-frame<=4;
+  while(frame<target){
+   seed=(id+frame*9973)>>>0;
+   if(frame%15===0&&frame<s.duration*fps){
+    const volley=frame/15;
+    for(let i=0;i<(s.citywide?4:2);i++){
+     const x=s.citywide?(i-1.5)*52+random()*26-13:stage.x+random()*36-18;
+     const z=s.citywide?((volley+i)%3-1)*48+random()*18-9:stage.z-12-random()*12;
+     fx.launch(s.shape==='mixed'?undefined:s.shape,{x,z,height:s.citywide?14:0})
+    }
+   }
+   fx.update(1/fps);frame++
+  }
+  if(audible&&Number.isFinite(nearest))sound(nearest);
+  return true
+ }
+}

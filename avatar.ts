@@ -17,7 +17,7 @@ export function styleLabels(key:keyof Style,body:number){
  return values.map(v=>v.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()))
 }
 const loader=new GLTFLoader();
-const models=await Promise.all(['male','female'].map(sex=>{
+const models=await Promise.all(['male','female','admin'].map(sex=>{
  const path='/models/residents/'+sex+'.glb';
  return loader.loadAsync(window.LINDEN?.files[path]||path)
 }));
@@ -40,32 +40,37 @@ export function releaseAvatar(group:T.Group){
  });
  group.clear()
 }
-export function dress(group:T.Group,s:Style){
+export function dress(group:T.Group,s:Style,admin=false){
+ if(admin)s=initial;
  const old=group.userData.joints;
  const bat=old?.grip.visible??false,popcorn=old?.popcorn.visible??false;
  releaseAvatar(group);
- const model=models[s.body],wardrobe=wardrobes[s.body];
+ const model=models[admin?2:s.body],wardrobe=wardrobes[s.body];
  const selected=new Set(['body','outfit_'+wardrobe.outfit[s.outfit],'shoes_'+wardrobe.footwear[s.footwear],
   'hair_'+wardrobe.hair[s.hair],'glasses_'+wardrobe.glasses[s.glasses]]);
  const root=model.scene.getObjectByName('hips')!.clone(true);group.add(root);
  const bone=(name:string)=>root.getObjectByName(name) as T.Bone;
- const source=(model.scene.getObjectByName('body_2') as T.SkinnedMesh);
+ const source=(model.scene.getObjectByName(admin?'admin_body_2':'body_2') as T.SkinnedMesh);
  const skeleton=new T.Skeleton(source.skeleton.bones.map(b=>bone(b.name)),source.skeleton.boneInverses);
  const skin=(source.material as T.MeshStandardMaterial).color;
  for(const original of model.scene.children){
-  if(!(original instanceof T.SkinnedMesh)||!selected.has(original.name.replace(/_\d+$/,'')))continue;
+  if(!(original instanceof T.SkinnedMesh)||!admin&&!selected.has(original.name.replace(/_\d+$/,'')))continue;
+  // The admin GLB includes the complete unclothed base under the jacket and pants.
+  if(admin&&/^admin_body_(0|1|6|7|8|11|12|13)$/.test(original.name))continue;
+  // Prevent skin showing through the full sleeves, torso and joggers.
+  if(!admin&&s.body===0&&s.outfit===2&&/^body_(0|1|7|8|12|13)$/.test(original.name))continue;
   const mesh=original.clone(false);
   const material=mesh.material=original.material.clone();
   // Clip covered skin in bind space, so the cut follows the leg through each stride.
-  if(s.body===1&&(mesh.name==='body_6'||mesh.name==='body_11')){
-   const hem=[.5225,.076,.494,.095,.095][s.outfit]+.018;
+  if((s.body===1||s.outfit===2)&&(mesh.name==='body_6'||mesh.name==='body_11')){
+   const hem=s.body===0?.115:[.5225,.076,.494,.095,.095][s.outfit]+.018;
    material.onBeforeCompile=(shader:T.WebGLProgramParametersWithUniforms)=>{
     shader.vertexShader='varying float legHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlegHeight=position.y;');
     shader.fragmentShader='varying float legHeight;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(legHeight>'+hem.toFixed(4)+') discard;')
    };
    material.customProgramCacheKey=()=>'leg-hem-'+hem
   }
-  if(material.color.equals(skin))material.color.set(options.skin[s.skin]);
+  if(!admin&&material.color.equals(skin))material.color.set(options.skin[s.skin]);
   else if(mesh.name.startsWith('outfit_')){
    mesh.geometry.computeBoundingBox();
    const bounds=mesh.geometry.boundingBox!;
@@ -186,6 +191,27 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   overlay(fore);fore.quaternion.setFromUnitVectors(hand.position.clone().normalize(),lower);
   overlay(hand);hand.quaternion.copy(upper.quaternion).multiply(fore.quaternion).invert()
    .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),tilt))
+ }
+ if(data.tablePose){
+  const age=data.tableAge,gesture=data.tablePose;
+  const pulling=gesture==='PullLever';
+  const lean=pulling?Math.sin(Math.PI*Math.min(1,age/1.15)):0;
+  const caught=gesture==='SitCaught'||gesture==='Eliminated';
+  const cheer=gesture==='Celebrate';
+  overlay(group.getObjectByName('spine')!).x+=lean*.44;
+  overlay(rig.chest).x+=lean*.18+(caught ? .34 : gesture==='Nervous' ? .13 : 0);
+  overlay(rig.head).x+=caught ? .32 : gesture==='SitTalk' ? .12*Math.sin(t*10) : 0;
+  for(const sign of [-1,1]){
+   const right=sign<0;
+   const target=new T.Vector3(sign*.22,-.28,.29);
+   if(right&&pulling&&data.tableLever){
+    const grip=data.tableLever.localToWorld(new T.Vector3(0,.24,0));
+    target.lerp(rig.chest.worldToLocal(grip),smooth(age,0,.23)*(1-smooth(age,.87,1.17)))
+   }
+   if(right&&gesture==='SitVote')target.set(-.2,.01,.57);
+   if(cheer)target.set(sign*.39,.4+.08*Math.sin(t*7),.11);
+   reach(right?rig.right:rig.left,right?rig.foreR:rig.foreL,right?rig.handR:rig.handL,target,sign,0)
+  }
  }
  if(rig.popcorn.visible)reach(rig.right,rig.foreR,rig.handR,new T.Vector3(-.12,-.15,.24),-1,0);
  if(hasBottle||eating||snacking){

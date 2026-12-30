@@ -1,3 +1,5 @@
+import {arenaPad} from './server/arena-site.mjs';
+import {addTrees} from './trees';
 import {createCafe} from './cafe.js';
 import {cafeMenuNames} from './town-activities';
 import {createTheatre} from './theatre.js';
@@ -99,12 +101,6 @@ function frontage(site:typeof sites[number]){
     block(0,.15+i*.14,w,.3,.2,c,h+.13)
    }
    break;
-  case 'amber':
-   for(const x of [-4,4])for(const y of [2.8,5.4,8]){
-    block(x,0,4.2,1.6,.26,'#b7754e',y);
-    block(x,.72,4.2,.14,.66,'#d79d6f',y+.26)
-   }
-   break;
   case 'ivy':
    for(const x of [-4.8,4.8]){
     for(const dx of [-1,0,1])block(x+dx,.1,.12,.18,5,'#765e43',.13);
@@ -161,9 +157,6 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
  }
  signpost('Violet Live',stageSite.x+3.6,stageSite.z+24.5);
  signpost('Linden Park',2.5,-24.7);
- for(const [x,z,w] of [[-17,-31,4],[-8,-35,3.6],[9,-36,4],[18,-33,4],[-13,-43,5],[14,-43,5],[-34,10,4],[33,-9,4],[-35,-11,4],[32,10,4]]){
-  asset(city,'city','treelarge',x,z,w,w,0,undefined,.015);outdoorProps.push({x,z,w:.7,d:.7})
- }
  for(const [x,z] of [[-6,-33],[6,-34]])bench(city,x,z);
  for(const x of [-38,-12,12,38])for(const z of [-4.6,4.6]){
   slab(city,x,z,.12,.12,3.2,'#475957',.13);streetFixture(city,x,z);slab(city,x,z,.51,.51,.08,'#465957',3.53);
@@ -182,9 +175,9 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
  }
  bench(city,56,28);bench(city,72,28);
  // Tracks are behind the station. The passenger walkway joins the station forecourt on its east side.
- surface(city,'paving',-54,19,3.4,28,.14);surface(city,'paving',-65,32,25,4,.15);
- for(const z of [36,37.45])slab(city,-64,z,42,.09,.11,'#51575a',.12);
- for(let x=-84;x<=-44;x+=.9)slab(city,x,36.72,.22,2.18,.09,'#786451',.025);
+ surface(city,'paving',-54,19,3.4,28,.14);surface(city,'paving',-64,32,34,4.4,.15);
+ outdoorProps.push({x:-55,z:33,w:3.5,d:.35});
+ label(city,'TL-204 · GAMES ARENA',-64,3.6,34);
  for(const x of [-75,-59])bench(city,x,32);
  surface(city,'paving',-65,-10.15,3,9.7,.14);slab(city,-65,-22,24,14,.14,'#9f725d');
  for(const x of [-76,-65,-54])slab(city,x,-22,.09,12,.015,'#f5e6c7',.14);
@@ -194,15 +187,18 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
   const hoop=new T.Mesh(new T.TorusGeometry(.29,.04,6,18),new T.MeshStandardMaterial({color:0xde7741}));hoop.rotation.x=Math.PI/2;hoop.position.set(x+(x<-65?.4:-.4),2.96,-22);city.add(hoop);outdoorProps.push({x,z:-22,w:.3,d:.3})
  }
  signpost('West End Court',-69,-10);
- // Arena queue pad sits on the station forecourt at the west rail entrance.
- slab(city,-65,32,7,5,.12,'#356c69',.15);
- for(const x of [-68.5,-61.5])for(const z of [29.5,34.5])slab(city,x,z,.12,.12,.85,'#f2d47d',.15);
- label(city,'BAT ARENA · QUEUE',-65,2.1,34.5);
+ // Court-side queue, with a clear approach from the street.
+ const {x:qx,z:qz,w:qw,d:qd}=arenaPad;
+ slab(city,qx,qz,qw,qd,.27,'#356c69');
+ for(const x of [qx-qw/2,qx+qw/2])for(const z of [qz-qd/2,qz+qd/2])slab(city,x,z,.12,.12,.85,'#f2d47d',.27);
+ label(city,'BAT ARENA · QUEUE',qx,2.1,qz-qd/2);
  const ring=new T.Mesh(new T.TorusGeometry(1.05,.055,8,32),new T.MeshStandardMaterial({color:0xe1bd61,emissive:0x77521c}));
- ring.rotation.x=Math.PI/2;ring.position.set(-65,.30,32);city.add(ring);
- for(const x of [-82,-46,45,82])for(const z of [-13,13]){asset(city,'city','treelarge',x,z,3.8,3.8);outdoorProps.push({x,z,w:.7,d:.7})}
+ ring.rotation.x=Math.PI/2;ring.position.set(qx,.30,qz);city.add(ring);
  batch(city);
- const jobs=[...cache.values()];let ready=0;progress(0,jobs.length);
+ const trees=addTrees(city,file=>loader.loadAsync(file).then(model=>model.scene),outdoorProps)
+  .then(()=>{geometryRevision++})
+  .catch(error=>{console.error(error);document.getElementById('assets')!.textContent='Tree models unavailable.'});
+ const jobs=[...cache.values(),trees];let ready=0;progress(0,jobs.length);
  await Promise.allSettled(jobs.map(job=>job.finally(()=>progress(++ready,jobs.length))));
 }
 const outdoorProps:Rect[]=[];

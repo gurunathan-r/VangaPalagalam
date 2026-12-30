@@ -21,10 +21,10 @@ export function createBasketballs(city:T.Group){
  }
  for(let i=0;i<4;i++)ball(-68+i*.38,.295,-15.5);
  const shots:{mesh:T.Mesh,v:T.Vector3,age:number,own:boolean,scored:boolean}[]=[];
- function shoot(x:number,y:number,z:number,yaw:number,own:boolean){
+ function shoot(x:number,y:number,z:number,yaw:number,own:boolean,power=1){
   const dx=-Math.sin(yaw),dz=-Math.cos(yaw);
   const hoop=rims.reduce((a,b)=>(b-x)*dx>(a-x)*dx?b:a);
-  const time=1.12,distance=Math.max(1,Math.hypot(hoop-x,-22-z));
+  const time=1.12,distance=Math.max(1,Math.hypot(hoop-x,-22-z))*power;
   shots.push({mesh:ball(x,y,z),v:new T.Vector3(dx*distance/time,(2.96-y)/time+4.9*time,dz*distance/time),age:0,own,scored:false})
  }
  function update(dt:number,score:()=>void){
