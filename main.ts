@@ -1,3 +1,4 @@
+import {startLaunchScreen} from './launch-screen';
 import {paintballView} from './rail/paintball';
 import {paintballBlocked,paintballPads} from './server/rail/paintball.mjs';
 import {streetRanking} from './street-ranking';
@@ -569,8 +570,9 @@ let show={...defaults};
 import {defaults} from './server/show.mjs';
 function openPanel(id:string){document.exitPointerLock?.();keys.clear();$<HTMLDialogElement>(id).showModal()}
 const intro=$<HTMLDialogElement>('intro');
+let completeLaunchScreen=()=>{};
 function showLogin(){
- intro.close();intro.remove();openPanel('login')
+ intro.close();intro.remove();completeLaunchScreen=startLaunchScreen(()=>openPanel('login'));
 }
 if(intro.dataset.finished)showLogin();
 else intro.addEventListener('finished',showLogin,{once:true});
@@ -703,7 +705,7 @@ function connectNeighbors(){
  rail.sync(data.time);$('password').value='';$('nick').value=nickname;
  $('admin').hidden=!data.admin;
  if(data.admin){scene.add(personalStrobe);$('styles').hidden=true;dress(avatar,initial,true);dress(mannequin,initial,true);preview.render(studio,portrait)}
- $<HTMLDialogElement>('login').close();
+ completeLaunchScreen();$<HTMLDialogElement>('login').close();
  concertEpoch=data.concertEpoch??concertEpoch;clubMedia.key=cinemaMedia.key=data.uploadKey;mapColor=data.color??0;forget('local');effects.play('join');if(space.startsWith('home:'))visit('street');connected=true;self=voice.self=data.id;voice.ice=data.ice;home=data.home;send('enter',space);send('equip',held);if(arenaJoinPending&&onArenaPad())joinArena();arenaJoinPending=false;$('status').textContent='Connected · voice off';updateMic();refreshHome();}
  if((type==='cafeSnack'&&data.space===space)||type==='compaDrink'&&data.space===space){const peer=peers.get(data.id);if(peer){peer.g.userData.meal=data.item;peer.g.userData.mealAt=performance.now()}}
  if(type==='papers'&&space==='theater'){

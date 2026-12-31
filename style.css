@@ -214,3 +214,18 @@ body:has(.cinema-focus) .cinema-watchlist:not([hidden]){position:fixed;z-index:7
 .cinema-watchlist select{max-width:min(100%,72vw)}
 .cinema-watchlist :is(button,select,a){padding:10px 16px;font:inherit}
 body:has(.cinema-focus):has(.cinema-watchlist:not([hidden])) .theater-controls .room-playback{display:none}
+
+#city-launch{width:min(42rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);border:1px solid #e2b77757;border-radius:25px;padding:clamp(1.25rem,5vw,3rem);background:linear-gradient(150deg,#192f36,#0d2027 70%);color:#fff6e4;text-align:center;box-shadow:0 24px 80px #020d15a6}
+#city-launch::backdrop{background:radial-gradient(ellipse at 50% 88%,#665039,#172b32 53%,#07131d 90%)}
+.launch-brand{color:#ffcd83;font-size:.79rem;font-weight:750;letter-spacing:.18em;text-transform:uppercase;margin:0 0 1rem}
+#launch-title{font:500 clamp(2rem,6.5vw,3.65rem)/1.05 Georgia,serif;letter-spacing:-.035em}
+.launch-date{margin:.85rem 0 1.7rem;color:#e7d7bf;font-size:clamp(.86rem,2.5vw,1rem)}
+.launch-clock{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(.35rem,1.7vw,.8rem);max-width:27rem;margin:auto}
+.launch-clock span{padding:.65rem .2rem .75rem;border:1px solid #e2b77745;border-radius:13px;background:#07191e80}
+.launch-clock strong{display:block;color:#ffda9e;font-size:clamp(1.65rem,8vw,3.85rem);font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.launch-clock small{display:block;margin-top:.38rem;color:#e8d8bd;font-size:.72rem;letter-spacing:.07em;text-transform:uppercase}
+.launch-note{font-size:.91rem;color:#e7d7bf;margin:1.45rem 0 .7rem}
+.launch-host{border:0;background:transparent;color:#ffcd83;font-size:.83rem;padding:.5rem .75rem;min-height:40px}
+.launch-host:hover,.launch-host:focus-visible{background:#ffcd8318;color:#ffebc7}
+#login [hidden]{display:none}
+@media(max-height:460px){#city-launch{padding:1rem 1.4rem}.launch-brand{margin-bottom:.45rem}.launch-date{margin:.45rem 0 .75rem}.launch-note{margin:.7rem 0 .15rem}.launch-clock strong{font-size:2.1rem}}

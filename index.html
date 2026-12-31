@@ -69,12 +69,24 @@ function animate(now){
 requestAnimationFrame(animate);
 })();
 </script>
+<dialog id="city-launch" aria-labelledby="launch-title">
+ <p class="launch-brand">Vanga Palaguvom</p>
+ <h1 id="launch-title">The city opens at 10 PM</h1>
+ <p class="launch-date">31 December 2026 · India Standard Time</p>
+ <time class="launch-clock" aria-label="Time until the city opens">
+  <span><strong>00</strong><small>Hours</small></span>
+  <span><strong>00</strong><small>Minutes</small></span>
+  <span><strong>00</strong><small>Seconds</small></span>
+ </time>
+ <p class="launch-note">Sign-in opens when the countdown ends.</p>
+ <button type="button" class="launch-host">Host sign-in</button>
+</dialog>
 <dialog id="login" class="city-dialog"><form id="signin">
 <h2>Welcome to the city</h2>
 <label>Account<select id="mode"><option>Sign in</option><option>Create account</option></select></label>
 <label>Username<input required id="username" autocomplete="username" pattern="[A-Za-z0-9_]{3,22}" maxlength="22" placeholder="3–22 letters, digits or _"></label>
 <label>Password<input required id="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" placeholder="At least 6 characters"></label>
-<p id="error" role="alert"></p><button id="authenticate">Continue →</button></form></dialog>
+<p id="error" role="alert"></p><button id="authenticate">Continue →</button><button id="launch-back" type="button" hidden>Back to countdown</button></form></dialog>
 <dialog id="ranking" class="city-dialog"><h2>Hours in the city</h2><ol id="leaders"></ol><form method="dialog"><button>Close</button></form></dialog>
 <section id="controls" aria-label="Admin dashboard" hidden>
 <div class="admin-head"><strong>City controls</strong><button id="admin-hide" title="Hide panel (F2)">Hide ×</button></div>

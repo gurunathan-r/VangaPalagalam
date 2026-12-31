@@ -1,3 +1,4 @@
+import {canAttemptCitySignIn,cityOpensAt} from './city-launch.mjs';
 import {paintballMatch} from './rail/paintball.mjs';
 import {railBlocked,trainBody,insideTrain} from './rail/geometry.mjs';
 import {scooters} from './scooter.mjs';
@@ -239,6 +240,10 @@ sockets.on('connection',(socket,req)=>{
  const now=Date.now();if(now-windowStart>1000){budget=0;windowStart=now}if(++budget>60)return;
  const {type,data}=event;
  if(type==='join'&&!identity&&!pending&&now>=retry){
+ if(!canAttemptCitySignIn(now,data?.nick,data?.register)){
+  retry=now+1500;
+  return send(socket,'denied','The city opens at 10:00 PM IST on 31 December.');
+ }
  pending=true;retry=now+1500;
  let name;
  try{
@@ -255,6 +260,9 @@ sockets.on('connection',(socket,req)=>{
  }
  pending=false;
  if(socket.readyState!==1||shuttingDown)return;
+ if(name&&now<cityOpensAt&&name!=='4k4za'){
+  return send(socket,'denied','The city opens at 10:00 PM IST on 31 December.');
+ }
  if(!name||residents.size>=36||Array.from(residents.values()).some(r=>r.p.nick===name)){
  send(socket,'denied',name?'Account already online or city full.':'Check login or choose an unused username.');return}
  identity=createHash('sha256').update('account:'+name.toLowerCase()).digest('hex');p.nick=name;p.admin=name==='4k4za';
