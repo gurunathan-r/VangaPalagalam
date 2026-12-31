@@ -73,6 +73,9 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.sha
 sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-54,right:54,top:49,bottom:-49,far:210});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.025;
 const updateSky=createSky(scene,sun,ambient);
 const avatar=new T.Group();scene.add(avatar);
+const personalStrobe=new T.PointLight(0xfff4df,0,13);
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let lastPersonalFlash=-Infinity;
 const $=<E extends HTMLElement=HTMLInputElement>(id:string)=>document.getElementById(id) as E;
 let style:Style={...initial};try{Object.assign(style,JSON.parse(localStorage.getItem('linden-style')||'{}'))}catch{}
 const preview=new T.WebGLRenderer({canvas:$<HTMLCanvasElement>('preview'),antialias:true});preview.setPixelRatio(Math.min(devicePixelRatio,1.65));
@@ -576,6 +579,11 @@ $('mode').onchange=()=>{$('password').autocomplete=$('mode').value==='Sign in'?'
 $('power').oninput=()=>{$('percent').textContent=$('power').value+'%'};
 $('board').onclick=()=>send('board',null);
 const adminUI=dashboard(send,focusWorld,()=>entered&&connected);
+$('admin-personal-strobe').onclick=()=>{
+ if(!entered||!connected||$('admin').hidden||reducedMotion.matches)return;
+ const now=performance.now();
+ if(now-lastPersonalFlash>=350)lastPersonalFlash=now
+};
 window.addEventListener('buy-coffee',()=>send('buyCoffee',null));
 window.addEventListener('drink-coffee',()=>{if(held==='coffee')useItem()});
 window.addEventListener('buy-compa',()=>send('buy',null));
@@ -694,7 +702,7 @@ function connectNeighbors(){
  if(type==='welcome'){
  rail.sync(data.time);$('password').value='';$('nick').value=nickname;
  $('admin').hidden=!data.admin;
- if(data.admin){$('styles').hidden=true;dress(avatar,initial,true);dress(mannequin,initial,true);preview.render(studio,portrait)}
+ if(data.admin){scene.add(personalStrobe);$('styles').hidden=true;dress(avatar,initial,true);dress(mannequin,initial,true);preview.render(studio,portrait)}
  $<HTMLDialogElement>('login').close();
  concertEpoch=data.concertEpoch??concertEpoch;clubMedia.key=cinemaMedia.key=data.uploadKey;mapColor=data.color??0;forget('local');effects.play('join');if(space.startsWith('home:'))visit('street');connected=true;self=voice.self=data.id;voice.ice=data.ice;home=data.home;send('enter',space);send('equip',held);if(arenaJoinPending&&onArenaPad())joinArena();arenaJoinPending=false;$('status').textContent='Connected · voice off';updateMic();refreshHome();}
  if((type==='cafeSnack'&&data.space===space)||type==='compaDrink'&&data.space===space){const peer=peers.get(data.id);if(peer){peer.g.userData.meal=data.item;peer.g.userData.mealAt=performance.now()}}
@@ -903,6 +911,8 @@ renderer.setAnimationLoop((now:number)=>{
  const playing=radio.playing;
  const lightTime=playing?radio.playhead:clubMedia.clock()-concertEpoch/1000;
  const lightPulse=playing?radio.mix.pulse:.34*Math.pow(Math.max(0,Math.cos(lightTime*4*Math.PI)),4);
+ personalStrobe.intensity=!reducedMotion.matches&&now-lastPersonalFlash<110?85:0;
+ if(personalStrobe.intensity)personalStrobe.position.set(p.x,cameraFloor+lift+2.1,p.z);
  const flash=(space==='club'?show.clubStrobe:show.strobe)&&(space==='club'||space==='street')&&strobe(lightTime,lightPulse,true);
  if(space==='club'&&clubInterior){
   Object.assign(clubInterior.state,{mode:show.clubChill?'chill':'party',lights:show.clubLights,lasers:show.clubLasers,disco:show.disco,floor:show.floor});

@@ -21,7 +21,7 @@ export function accounts(path){
  }else if(!db.prepare('SELECT 1 FROM users WHERE name=?').get('4k4za')){
   console.warn('Admin login unavailable. Set ADMIN_PASSWORD to initialize the reserved account.')
  }
- const leaderboard=db.prepare('SELECT name,ms FROM users ORDER BY ms DESC,name LIMIT ?');
+ const leaderboard=db.prepare("SELECT name,ms FROM users WHERE name <> '4k4za' ORDER BY ms DESC,name LIMIT ?");
  let busy=0;
  return {
   async login({nick,password,register}={}){

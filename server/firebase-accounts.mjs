@@ -85,8 +85,9 @@ export async function firebaseAccounts(){
   },
   save:{run:(ms,name)=>ref(name).update({ms:FieldValue.increment(ms)})},
   board:{async all(limit=100){
-   const snapshot=await profiles.orderBy('ms','desc').limit(limit).get();
-   return snapshot.docs.map(doc=>{const {name,ms}=doc.data();return {name,ms}});
+   const snapshot=await profiles.orderBy('ms','desc').limit(limit+1).get();
+   return snapshot.docs.filter(doc=>doc.id!==accountId(adminName)).slice(0,limit)
+    .map(doc=>{const {name,ms}=doc.data();return {name,ms}});
   }},
   stock:{async get(name){return stockFrom((await ref(name).get()).data())}},
   score:{run:name=>mutate(name,stock=>({coins:stock.coins+1}))},

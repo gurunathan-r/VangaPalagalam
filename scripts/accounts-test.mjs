@@ -26,7 +26,7 @@ try{
  assert.equal(rotated.buyCoffee.run(nick).changes,1);
  assert.equal(rotated.buyCoffee.run(nick).changes,0);
  assert.equal(rotated.stock.get(nick).coins,0);
- assert.equal(rotated.board.all()[0].ms,60000);
+ assert.deepEqual(rotated.board.all(1).map(row=>row.name),['Player']);
  delete process.env.ADMIN_PASSWORD;
  const reopened=accounts(path);
  assert.equal(reopened.stock.get(nick).coffees,1);
