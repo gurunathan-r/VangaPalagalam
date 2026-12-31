@@ -1,9 +1,10 @@
-import {gameOrigin,gameUrl} from './game-origin';
+import {gameOrigin} from './game-origin';
 import {ConcertAudio} from './concert-audio';
 import envelope from './concert-envelope.txt?raw';
 import {RoomMedia} from './room-media';
 // Wall-clock playback lets visitors join the rotation already in progress.
 type Track={title:string,url:string,seconds:number};
+const defaultTrackUrl='https://drive.usercontent.google.com/download?id=1F-wnJspMkYHFngcu55RtyCHsFLP-ojtw&export=download&confirm=t';
 const bundled=import.meta.glob('./club-music/*.{mp3,ogg,m4a,wav}',{eager:true,query:'?url&inline',import:'default'}) as Record<string,string>;
 function readTrack(title:string,url:string):Promise<Track|null>{
  return new Promise(resolve=>{
@@ -15,7 +16,7 @@ function readTrack(title:string,url:string):Promise<Track|null>{
 export class ClubRadio{
  private tracks:Track[]=[{
   title:'1 Hour Non Stop Mashup 2026 · Visual Uday',
-  url:window.LINDEN?'public/music/visual-uday-mashup-2026.mp3':gameUrl('/music/visual-uday-mashup-2026.mp3'),
+  url:defaultTrackUrl,
   seconds:5084.112
  }];
  private soloTracks:Track[]=[];
@@ -24,11 +25,11 @@ export class ClubRadio{
  get playing(){return !this.player.paused&&!this.player.ended}
  get playhead(){return this.player.currentTime}
  updateConcert(x:number,z:number,yaw:number,dt:number){
-  this.mix.update(x,z,yaw,dt,this.current.endsWith('/music/visual-uday-mashup-2026.mp3'))
+   this.mix.update(x,z,yaw,dt,this.current===defaultTrackUrl)
  }
  private beatEnvelope=Uint8Array.from(atob(envelope),c=>c.charCodeAt(0));
  readonly fireworkBeat=(secondsAgo:number)=>{
-  if(!this.current.endsWith('/music/visual-uday-mashup-2026.mp3'))return null;
+   if(this.current!==defaultTrackUrl)return null;
   if(this.player.paused||this.player.readyState<2)return 0;
   // Pick the clearest bass onset in the short window after the shell reaches the skyline.
   const samples=this.beatEnvelope,first=Math.round((this.playhead-secondsAgo)*20);
