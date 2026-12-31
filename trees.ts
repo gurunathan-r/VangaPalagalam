@@ -63,6 +63,7 @@ export async function addTrees(city:T.Group,load:(file:string)=>Promise<T.Group>
  await Promise.all(species.map(async(name,kind)=>{
   const geometry=bake(await load('/models/trees/'+name+'.glb'));
   function draw(list:Tree[],near:boolean){
+   if(!list.length)return;
    const batch=new T.InstancedMesh(geometry,material,list.length);
    batch.name=name;batch.castShadow=near;batch.receiveShadow=near;
    list.forEach(({x,z,scale,angle},i)=>{
@@ -73,9 +74,19 @@ export async function addTrees(city:T.Group,load:(file:string)=>Promise<T.Group>
      props.push({x,z,w:width,d:width})
     }
    });
+   batch.computeBoundingSphere();
    city.add(batch)
   }
   draw(town.filter(t=>t.kind===kind),true);
-  if(kind===2)draw(forest,false)
+  if(kind===2){
+   // Separate forest patches so the camera can cull them independently.
+   const patches=new Map<string,Tree[]>();
+   for(const tree of forest){
+    const key=Math.floor(tree.x/44)+','+Math.floor(tree.z/44);
+    const patch=patches.get(key)??[];
+    patch.push(tree);patches.set(key,patch);
+   }
+   for(const patch of patches.values())draw(patch,false);
+  }
  }))
 }

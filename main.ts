@@ -16,6 +16,7 @@ import {drinkBottle,marketStock,syncStock} from './market-stock';
 import * as T from 'three';
 import {dress,pose,tumble,initial,options,releaseAvatar,styleLabels,type Style} from './avatar';
 import {createSky} from './sky';
+import {cityView} from './city-view';
 import {sites,landmarks,stageSite,registerStage,cafeInterior,cinemaInterior,clubInterior,nearestSeat,type Seat,city,room,initWorld,furnish,blocked,geometryRevision} from './city-world';
 import {say,forget,clearBadges,positionBadge} from './overhead';
 import {Voice} from './voice';
@@ -63,8 +64,10 @@ const paintball=paintballView(scene,data=>send('paintball',data),()=>self,t=>sen
 const launchFX=manualFireworks(scene,stageSite,(distance)=>effects.play('impact','paving',.45/(1+(distance/32)**2)));
 scene.add(theater.screenOpening);
 scene.background = new T.Color(0xf3dfbf);
-scene.fog = new T.FogExp2(0xf3dfbf, .0028);
+const cityFog=new T.FogExp2(0xf3dfbf,.0028);
+scene.fog=cityFog;
 const camera = new T.PerspectiveCamera(56,1,.12,1600);
+const updateCityView=cityView(camera,cityFog);
 const renderer = new T.WebGLRenderer({antialias:true,alpha:true});
 renderer.domElement.className='game-canvas';
 document.body.append(renderer.domElement);
@@ -951,6 +954,7 @@ renderer.setAnimationLoop((now:number)=>{
   performer.update(dt,concert.beatPhase(),radio.playing)
  }
  if(space==='cafe')cafeInterior?.update(dt);
+ updateCityView(world==='street',renderScale,coarsePointer.matches,dt);
  if(updateSky(camera,world,now,show.sky))renderer.shadowMap.needsUpdate=true;
  avatar.visible=space!=='ride'&&(space!=='paintball'||paintball.showsReplayTarget(self)||paintball.celebration())&&!rail.active()&&(!['hall','street'].includes(space)||distance>.52);
  camera.updateMatrixWorld();

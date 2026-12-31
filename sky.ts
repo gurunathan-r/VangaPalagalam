@@ -15,15 +15,24 @@ export function createSky(scene:T.Scene,sun:T.DirectionalLight,ambient:T.Hemisph
  #include <colorspace_fragment>
  }`}));
  dome.renderOrder=-3;sky.add(dome);
- function disc(radius:number,color:number){const m=new T.Mesh(new T.SphereGeometry(radius,24,16),new T.MeshBasicMaterial({color,fog:false}));sky.add(m);return m}
+ function disc(radius:number,color:number){const m=new T.Mesh(new T.SphereGeometry(radius,24,16),new T.MeshBasicMaterial({color,fog:false,depthWrite:false}));m.renderOrder=-2;sky.add(m);return m}
  const solar=disc(28,0xffe1a0),moon=disc(19.6,0xdae5f4);
  const points:number[]=[];for(let i=0;i<500;i++){const y=(i+.5)/500,a=i*2.39996,r=Math.sqrt(1-y*y);points.push(1220*r*Math.cos(a),1220*y,1220*r*Math.sin(a))}
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
  const stars=new T.Points(geo,new T.PointsMaterial({color:0xfff7dc,size:2.33,transparent:true,depthWrite:false,fog:false}));stars.renderOrder=-2;sky.add(stars);
  const updateClouds=createClouds(sky);
+ // Keep transparent sky details behind world geometry as the sky dome shrinks.
+ for(const object of sky.children){
+  if(!(object instanceof T.Sprite||object instanceof T.Points))continue;
+  object.material.onBeforeCompile=shader=>{
+   shader.vertexShader=shader.vertexShader.replace('#include <fog_vertex>',
+    '#include <fog_vertex>\ngl_Position.z = gl_Position.w * 0.99999;');
+  };
+  object.material.customProgramCacheKey=()=>'city-distant-sky-depth';
+ }
  const updateLights=createNightLights(scene);
  let lastLighting=-1,lastMode='auto';
- return (camera:T.Camera,space:string,now:number,mode="auto")=>{
+ return (camera:T.PerspectiveCamera,space:string,now:number,mode="auto")=>{
   if(mode!==lastMode){lastMode=mode;lastLighting=-1}
   const outdoors=space==='street',club=space==='club';
   const clock=Date.now();
@@ -40,6 +49,8 @@ export function createSky(scene:T.Scene,sun:T.DirectionalLight,ambient:T.Hemisph
   if(!outdoors){const daylight=T.MathUtils.smoothstep(alt,-.14,.12);ambient.intensity=.88+.87*daylight;sun.intensity=.55+.85*daylight;sun.position.set(-50,80,30);sun.color.set(club?0xe4b4ed:0xffe6bf);if(scene.background instanceof T.Color){scene.background.set(club?0x392849:0xe5d5c0);scene.fog?.color.copy(scene.background)}lastLighting=-1;return false}
 
   direction.set(Math.cos(angle),alt*.8,-.32).normalize();sky.position.copy(camera.position);
+  sky.scale.setScalar(camera.far/1600);
+  stars.material.size=2.33*sky.scale.x;
   solar.position.copy(direction).multiplyScalar(1120);moon.position.copy(solar.position).negate();solar.visible=direction.y>-.04;moon.visible=direction.y<.04;
   const day=T.MathUtils.smoothstep(alt,-.19,.37),twilight=1-T.MathUtils.smoothstep(Math.abs(alt),.03,.36);
   updateClouds(clock/1000,day,twilight);
