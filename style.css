@@ -202,3 +202,9 @@ body:has(.cinema-focus) #paper-overlay{display:block}
 .paintball-health meter{width:6rem;height:.55rem}
 #paintball-sight.scoped{display:grid;place-items:center;width:min(61vw,61vh);aspect-ratio:1;border:2px solid #bde5e7;border-radius:50%;box-shadow:0 0 0 150vmax #101723dd}
 #paintball-sight[hidden]{display:none}
+.cinema-watchlist{display:none}
+body:has(.cinema-focus) .cinema-watchlist:not([hidden]){position:fixed;z-index:7;inset:8vh max(16px,10vw) 14vh;display:grid;place-content:center;justify-items:center;gap:18px;padding:20px;overflow:auto;background:#000;color:#fff;text-align:center;font:600 clamp(15px,2.2vw,25px) system-ui}
+.cinema-watchlist h2{margin:0;font-size:clamp(24px,4vw,42px)}
+.cinema-watchlist select{max-width:min(100%,72vw)}
+.cinema-watchlist :is(button,select,a){padding:10px 16px;font:inherit}
+body:has(.cinema-focus):has(.cinema-watchlist:not([hidden])) .theater-controls .room-playback{display:none}
