@@ -18,30 +18,81 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../dist/',import.meta.url)),db=process.env.RESIDENTS_FILE||fileURLToPath(new URL('./residents.json',import.meta.url));
 const homes=existsSync(db)?JSON.parse(readFileSync(db,'utf8')):{};
 import {accounts} from './accounts.mjs';
-const users=accounts(db+'.sqlite');
+import {firebaseAccounts} from './firebase-accounts.mjs';
+const users=process.env.FIREBASE_PROJECT_ID?await firebaseAccounts():accounts(db+'.sqlite');
+const frontendOrigin=process.env.FRONTEND_ORIGIN?new URL(process.env.FRONTEND_ORIGIN).origin:null;
 const show={...defaults};
 import {defaults,updateShow} from './show.mjs';
+const residents=new Map(),pendingPlaytime=new Map(),stockWrites=new Map();
+let savingPlaytime;
 function checkpoint(r){
  if(!r)return;
- const now=performance.now();
- users.save.run(Math.round(now-r.start),r.p.nick);r.start=now
+ const now=performance.now(),elapsed=Math.round(now-r.start);
+ r.start=now;
+ if(elapsed>0)pendingPlaytime.set(r.p.nick,(pendingPlaytime.get(r.p.nick)??0)+elapsed);
 }
-function flush(){for(const r of residents.values())checkpoint(r)}
+async function savePlaytime(){
+ if(savingPlaytime)return savingPlaytime;
+ const batch=[...pendingPlaytime];
+ pendingPlaytime.clear();
+ savingPlaytime=Promise.all(batch.map(async ([name,ms])=>{
+  try{await users.save.run(ms,name)}
+  catch(error){
+   pendingPlaytime.set(name,(pendingPlaytime.get(name)??0)+ms);
+   console.error('Could not save playtime:',error.code??error.message);
+  }
+ }));
+ try{await savingPlaytime}finally{savingPlaytime=null}
+}
+async function flush(){
+ for(const r of residents.values())checkpoint(r);
+ await savingPlaytime;
+ await savePlaytime();
+}
 setInterval(flush,5000).unref();
-for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{flush();process.exit()});
-const residents=new Map();
-function streetBoard(socket){
- const top=users.board.all().slice(0,5);
- if(socket)send(socket,'street-board',top);
- else for(const r of residents.values())send(r.socket,'street-board',top)
+let shuttingDown=false;
+for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{
+ if(shuttingDown)return;
+ shuttingDown=true;
+ const timeout=setTimeout(()=>process.exit(1),8000);
+ await Promise.all([flush(),...stockWrites.values()]);
+ clearTimeout(timeout);
+ process.exit(pendingPlaytime.size?1:0);
+});
+async function streetBoard(socket){
+ try{
+  const top=await users.board.all(5);
+  if(socket)send(socket,'street-board',top);
+  else for(const r of residents.values())send(r.socket,'street-board',top);
+ }catch(error){console.error('Could not load leaderboard:',error.code??error.message)}
 }
-setInterval(()=>{if(residents.size)streetBoard()},15000).unref();
+setInterval(()=>{if(residents.size)void streetBoard()},15000).unref();
 let concertEpoch=0;
 import {stagePlayback,joinMedia,changeMedia,mediaRequest} from './room-media.mjs';
 let arenaRound=null,arenaDeadline=0;
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary','.png':'image/png','.wav':'audio/wav','.mp3':'audio/mpeg','.mp4':'video/mp4'};
 const handler=(req,res)=>{
- if(req.url.startsWith('/room-media')){void mediaRequest(req,res,residents);return}
+ if(req.url.startsWith('/room-media')||/^\/(music|movies)\//.test(req.url)){
+  if(frontendOrigin)res.setHeader('Vary','Origin');
+  if(frontendOrigin&&req.headers.origin===frontendOrigin){
+   res.setHeader('Access-Control-Allow-Origin',frontendOrigin);
+   if(req.method==='OPTIONS'){
+    res.setHeader('Access-Control-Allow-Methods','GET, HEAD, POST');
+    res.setHeader('Access-Control-Allow-Headers','Content-Type, X-Upload-Key, X-Media-Title');
+    res.writeHead(204).end();return;
+   }
+  }
+  if(req.url.startsWith('/room-media')){void mediaRequest(req,res,residents);return}
+ }
+ if(process.env.CITY_BACKEND_ONLY==='1'){
+  if(req.url==='/'&&(req.method==='GET'||req.method==='HEAD')){
+   res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
+   res.end(req.method==='GET'?'City server online\n':undefined);
+   return;
+  }
+  res.writeHead(404).end();
+  return;
+ }
  let file;try{file=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://game').pathname))}catch{res.writeHead(400).end();return}
  if(file===resolve(root))file=resolve(root,'index.html');
  if(!file.startsWith(resolve(root)+sep)||!existsSync(file)||!statSync(file).isFile()){res.writeHead(404).end();return}
@@ -146,7 +197,10 @@ function withinHug(a,b){
 }
 sockets.on('connection',(socket,req)=>{
  if(residents.size>=36){socket.close(1013);return}
- if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host){socket.close(1008);return}
+ const origin=req.headers.origin;
+ if(origin&&origin!==frontendOrigin&&!['http://','https://'].some(scheme=>origin===scheme+req.headers.host)){
+  socket.close(1008);return
+ }
  let alive=true;
  socket.on('pong',()=>{alive=true});
  const heartbeat=setInterval(()=>{
@@ -156,26 +210,57 @@ sockets.on('connection',(socket,req)=>{
  socket.on('close',()=>clearInterval(heartbeat));
  const id=randomUUID();let identity='',lastBat=0,lastShot=0,lastChat=0,lastTick=0,budget=0,windowStart=0;
  const p={id,item:'hand',nick:'Resident',space:'street',x:0,z:0,yaw:0,style:{},action:'Stand',voice:false,speaking:false};
- const canEquip=item=>item==='coffee'?users.stock.get(p.nick).coffees>0:
-  item==='compa'?users.stock.get(p.nick).bottles>0:['hand','bat','popcorn'].includes(item);
+ let inventory,pendingStock=0;
+ const canEquip=item=>item==='coffee'?inventory.coffees>0:
+  item==='compa'?inventory.bottles>0:['hand','bat','popcorn'].includes(item);
  let lastCoffee=0,lastOrder=0;
  let lastPapers=0,lastBoard=0,pending=false,retry=0;
- const stock=()=>send(socket,'stock',users.stock.get(p.nick));
+ const changeStock=(action,onResult)=>{
+  if(pendingStock>=16)return;
+  pendingStock++;
+  const name=p.nick;
+  const write=(stockWrites.get(name)??Promise.resolve()).then(async()=>{
+   const result=await users[action].run(name);
+   inventory=result.stock??await users.stock.get(name);
+   send(socket,'stock',inventory);
+   if(socket.readyState===1)onResult?.(result.changes);
+  }).catch(error=>{
+   console.error('Could not update inventory:',error.code??error.message);
+   send(socket,'notice','Could not update inventory. Try again.');
+  }).finally(()=>{
+   pendingStock--;
+   if(stockWrites.get(name)===write)stockWrites.delete(name);
+  });
+  stockWrites.set(name,write);
+ };
  socket.on('error',()=>{});socket.on('message',async raw=>{
+ if(shuttingDown)return;
  let event;try{event=JSON.parse(raw)}catch{return}if(!event||typeof event!=='object')return;
  const now=Date.now();if(now-windowStart>1000){budget=0;windowStart=now}if(++budget>60)return;
  const {type,data}=event;
  if(type==='join'&&!identity&&!pending&&now>=retry){
  pending=true;retry=now+1500;
- const name=await users.login(data??{}).catch(()=>null);
+ let name;
+ try{
+  name=await users.login(data??{});
+  if(name){
+   await stockWrites.get(name);
+   inventory=await users.stock.get(name);
+  }
+ }catch(error){
+  console.error('Could not sign in:',error.code??error.message);
+  pending=false;
+  send(socket,'denied','Accounts are temporarily unavailable. Try again.');
+  return;
+ }
  pending=false;
- if(socket.readyState!==1)return;
+ if(socket.readyState!==1||shuttingDown)return;
  if(!name||residents.size>=36||Array.from(residents.values()).some(r=>r.p.nick===name)){
  send(socket,'denied',name?'Account already online or city full.':'Check login or choose an unused username.');return}
  identity=createHash('sha256').update('account:'+name.toLowerCase()).digest('hex');p.nick=name;p.admin=name==='4k4za';
  const colors=new Set(Array.from(residents.values(),r=>r.color));let color=0;while(colors.has(color))color++;
  if(!residents.size)concertEpoch=Date.now();
- const uploadKey=randomUUID();residents.set(id,{start:performance.now(),uploadKey,socket,p,color,building:homes[identity]?.building});send(socket,'welcome',{time:Date.now(),show,admin:p.admin,stock:users.stock.get(name),concertEpoch,uploadKey,id,color,home:homes[identity]||null,ice:process.env.ICE_SERVERS?JSON.parse(process.env.ICE_SERVERS):[{urls:'stun:stun.l.google.com:19302'}]});streetBoard(socket);return}
+ const uploadKey=randomUUID();residents.set(id,{start:performance.now(),uploadKey,socket,p,color,building:homes[identity]?.building});send(socket,'welcome',{time:Date.now(),show,admin:p.admin,stock:inventory,concertEpoch,uploadKey,id,color,home:homes[identity]||null,ice:process.env.ICE_SERVERS?JSON.parse(process.env.ICE_SERVERS):[{urls:'stun:stun.l.google.com:19302'}]});streetBoard(socket);return}
  if(!identity)return;
  if(type==='admin-teleport'){
   if(!p.admin||!data||![data.x,data.z].every(Number.isFinite))return;
@@ -199,8 +284,10 @@ sockets.on('connection',(socket,req)=>{
  if(p.driver&&['rail','enter','arena-queue','hug-request','hug-answer','action','equip','swing','fall','basketball'].includes(type))return;
  if(type==='rail'){rail.request(p,data);return}
  if((p.space==='ride'||p.space==='hall')&&['enter','arena-queue','hug-request','hug-answer'].includes(type))return;
- if(type==='board'&&now-lastBoard>1000){lastBoard=now;flush();send(socket,'board',users.board.all());return}
- if(type==='buy'){users.buy.run(p.nick);stock();return}
+ if(type==='board'&&now-lastBoard>1000){lastBoard=now;try{await flush();send(socket,'board',await users.board.all())}
+  catch(error){console.error('Could not load leaderboard:',error.code??error.message);send(socket,'notice','Leaderboard temporarily unavailable.')}
+  return}
+ if(type==='buy'){changeStock('buy');return}
  if(type==='admin'&&p.admin&&data){
   const status=message=>send(socket,'admin-status',message);
   if(data.target!==undefined){
@@ -256,7 +343,7 @@ sockets.on('connection',(socket,req)=>{
   return
  }
  if(type==='media'&&p.space==='club'&&!p.admin)return;
- if((type==='equip'&&data==='compa'||type==='move'&&data?.item==='compa')&&!users.stock.get(p.nick).bottles)p.item='hand';
+ if((type==='equip'&&data==='compa'||type==='move'&&data?.item==='compa')&&!inventory.bottles)p.item='hand';
 
  if(type==='media'){changeMedia(p.space,data,residents,send);return}
  if(type==='hug-request'){
@@ -303,20 +390,25 @@ sockets.on('connection',(socket,req)=>{
   if(p.space!=='cafe'||Math.hypot(p.x-.4,p.z+6.28)>2.85)return send(socket,'notice','Order coffee at Mira’s counter.');
   if(now-lastOrder<700)return;
   lastOrder=now;
-  if(!users.buyCoffee.run(p.nick).changes)return send(socket,'notice','Filter coffee costs 1 coin. Score a basket to earn one.');
-  p.item='coffee';stock();send(socket,'coffeeReady',null);return
+  changeStock('buyCoffee',changed=>{
+   if(!changed)return send(socket,'notice','Filter coffee costs 1 coin. Score a basket to earn one.');
+   p.item='coffee';send(socket,'coffeeReady',null);
+  });return
  }
  if(type==='drinkCoffee'&&p.item==='coffee'&&now-lastCoffee>=1450){
-  if(!users.drinkCoffee.run(p.nick).changes)return;
   lastCoffee=now;
-  if(!users.stock.get(p.nick).coffees)p.item='hand';
-  stock();
-  for(const other of residents.values())if(other.p.space===p.space)send(other.socket,'coffeeSip',{id,space:p.space});
+  changeStock('drinkCoffee',changed=>{
+   if(!changed)return;
+   if(!inventory.coffees&&p.item==='coffee')p.item='hand';
+   for(const other of residents.values())if(other.p.space===p.space)send(other.socket,'coffeeSip',{id,space:p.space});
+  });
   return
  }
  if(type==='compaDrink'&&p.item==='compa'){
-  if(!users.sip.run(p.nick).changes)return;stock();
-  for(const other of residents.values())if(other.p.id!==id&&other.p.space===p.space)send(other.socket,type,{id,space:p.space,item:5});
+  changeStock('sip',changed=>{
+   if(!changed)return;
+   for(const other of residents.values())if(other.p.id!==id&&other.p.space===p.space)send(other.socket,type,{id,space:p.space,item:5});
+  });
   return
  }
  if(type==='papers'&&p.space==='theater'&&now-lastPapers>=1700){
@@ -358,7 +450,7 @@ sockets.on('connection',(socket,req)=>{
   const dx=-Math.sin(data.yaw),dz=-Math.cos(data.yaw),rim=dx>0?-52.9:-77.1;
   const range=Math.max(1,Math.hypot(rim-p.x,-22-p.z))*power;
   if(Math.hypot(p.x+dx*range-rim,p.z+dz*range+22)<.18){
-   users.score.run(p.nick);stock();setTimeout(()=>send(socket,'basket',null),1120)
+   changeStock('score',()=>setTimeout(()=>send(socket,'basket',null),1120))
   }
   for(const other of residents.values())if(other.p.space==='street'&&other.p.id!==id)send(other.socket,'basketball',{power,x:p.x,y:1.59+(p.lift||0),z:p.z,yaw:data.yaw});
   return
@@ -406,7 +498,7 @@ sockets.on('connection',(socket,req)=>{
   if(remaining>0)return send(socket,'notice','Wait '+Math.ceil(remaining/1000)+'s before chatting again.');
   lastChat=now;const text=clean(data);if(text)for(const other of residents.values())if(other.p.space===p.space)send(other.socket,'chat',{from:id,nick:p.nick,text})}
  });
- socket.on('close',()=>{fleet.leave(p);phone.leave(id);paintball.leave(p);rail.leave(p);checkpoint(residents.get(id));if(hugInvites.has(id))clearHug(hugInvites.get(id),'Hug request ended.');residents.delete(id);if(arenaRound?.alive.delete(id))finishArena()})
+ socket.on('close',()=>{fleet.leave(p);phone.leave(id);paintball.leave(p);rail.leave(p);checkpoint(residents.get(id));void savePlaytime();if(hugInvites.has(id))clearHug(hugInvites.get(id),'Hug request ended.');residents.delete(id);if(arenaRound?.alive.delete(id))finishArena()})
 });
 setInterval(()=>{
  const match=[...residents.values()].filter(({p})=>p.space==='paintball');

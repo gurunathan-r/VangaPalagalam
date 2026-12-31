@@ -15,7 +15,7 @@ A small multiplayer 3D city game built with Three.js, Vite and Node. Choose a ni
 
 ## City activities
 
-- **Compa stall** at Market Square sells cold cola for two game coins. You start with ten coins and earn two for each basket you score.
+- **Compa stall** at Market Square sells cold cola for one game coin. You start with zero coins and earn one for each basket you score.
 - **Bat Arena**: join a queue on the pad east of the West End basketball court, then swing the bat at other players. Bats work outdoors only.
 - **Apartment**: claim a private apartment inside either residence lobby. A solo apartment key stays in this browser. Online residences are separate and saved on the server.
 - **City passport** gives you three activities each local calendar day. Open it to see the stops and travel to their entrances. Complete all three to collect the featured venue's postcard. The route rotates through seven postcards over the week. Stamps and postcards are saved in this browser and work in solo play.
@@ -73,11 +73,30 @@ Large media files are ignored so the repository stays light. See `.gitignore`; t
 
 ## City accounts
 
-Use Node 22.13 or newer with built-in SQLite. Run `npm run build` and `npm start`, then open the hosted HTTPS page. Choose Create account once, then sign in with the same username and password. Usernames are case insensitive. Sign out under Neighbors before switching devices.
+Use Node 24.12 or newer. Choose **Create account** once, then sign in with the same username and password. Usernames are case insensitive. Sign out under Neighbors before switching devices.
 
-The city stores accounts, playtime and Compa inventory in `server/residents.json.sqlite` by default, or next to `RESIDENTS_FILE` with the suffix `.sqlite`. Docker Compose keeps both files on the residents volume. Back up both files with the server stopped. Keep the volume when rebuilding. Playtime counts connected time including the wardrobe and idle time, with checkpoints every five seconds and on disconnect or normal shutdown.
+### Firebase
 
-Set `ADMIN_PASSWORD` in your host's secrets or a local, untracked Compose `.env` file before the first deployment. Use a unique 12–128 character password. On startup this creates or updates the reserved 4k4za account without changing playtime or inventory. Without this setting an existing password remains valid and a new database has no admin login.
+1. Create a dedicated Firebase project. Enable **Email/Password** in Authentication and create a Firestore database in Native mode. Deploy the included rules with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID`. The city server uses the Admin SDK to access player records.
+2. Set `FIREBASE_PROJECT_ID` and `FIREBASE_WEB_API_KEY` on the city server using the project ID and Web API key from Firebase Project settings. Set `FIREBASE_SERVICE_ACCOUNT_JSON` to the service account JSON in the host's secrets, or use Application Default Credentials such as `GOOGLE_APPLICATION_CREDENTIALS`. Keep these settings on the city server. For Compose, put the settings in an untracked `.env` or inject them via the host.
+3. To carry over an existing city, stop the old server, back up its SQLite file, and run the import **before starting the Firebase-backed server or signing up new players**.
+
+   ```sh
+   node scripts/migrate-firebase.mjs /path/to/residents.json.sqlite
+   ```
+
+   Run it with the same project ID and credentials. The import copies accounts and password hashes, playtime, coins, and drink inventory. It can be rerun after interruption and preserves Firebase profiles that already exist. Keep the old SQLite backup and the separate residents JSON file, which stores apartments.
+4. Start or restart the city server. Existing players can use their original usernames and passwords. Set `ADMIN_PASSWORD` to create or rotate the reserved 4k4za login. Use a unique 12–128 character password. Firebase Auth uses an internal address for each username, so players do not need to supply an email address.
+
+Firestore stores playtime, coin balances, and inventory. Playtime counts connected time, including wardrobe and idle time, with checkpoints every five seconds and on disconnect or normal shutdown. Without `FIREBASE_PROJECT_ID`, local development uses the original SQLite database at `server/residents.json.sqlite` or `${RESIDENTS_FILE}.sqlite`.
+
+### Vercel frontend
+
+Deploy the repository as a Vite project with Node 24.x. The included `vercel.json` builds `dist/`. Run a single city server on a persistent host with HTTPS, using the Docker/Caddy setup above or your existing host. The city process holds live world state, active rounds, and voice signaling in memory.
+
+- In Vercel, set `VITE_GAME_ORIGIN` to the HTTPS origin of the city server, such as `https://city.example.com`, and deploy.
+- On the city server, set `FRONTEND_ORIGIN` to the exact deployed Vercel origin or custom frontend domain, such as `https://play.example.com`, and restart it. Preview deployments use different origins and need their own matching configuration to connect.
+- Test sign-in, the leaderboard, and a coin purchase through the Vercel URL. Keep the residents volume on the city host for apartments. Room uploads also go directly to the city host.
 
 The reserved 4k4za account can broadcast messages, launch fireworks and pause or resume the stage performer and shared club soundtrack. On West End Court, aim at a hoop and adjust Power. 100% uses the distance to the hoop. Each basket earns one coin, enough for one Compa at Market Square.
 

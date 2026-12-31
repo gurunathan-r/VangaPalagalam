@@ -9,3 +9,5 @@ server/.lan-tls/
 public/movies/operation-mole.mp4
 public/music/concert-sub.mp3
 public/music/visual-uday-mashup-2026.mp3
+firebase-debug.log
+firestore-debug.log

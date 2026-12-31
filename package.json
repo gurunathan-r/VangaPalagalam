@@ -9,6 +9,7 @@
     "start:https": "node server/city.mjs --https"
   },
   "dependencies": {
+    "firebase-admin": "^14.7.0",
     "three": "0.180.0",
     "ws": "file:vendor/ws-8.18.3.tgz"
   },

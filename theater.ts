@@ -1,3 +1,4 @@
+import {gameUrl} from './game-origin';
 import {cinemaScreen} from './theatre.js';
 import {RoomMedia} from './room-media';
 import * as T from 'three';
@@ -23,7 +24,7 @@ export class Theater{
  private world=new T.Scene();
  private frame=document.createElement('iframe');
  private movie=document.createElement('video');
- private movieUrl=window.LINDEN?'public/movies/operation-mole.mp4':'/movies/operation-mole.mp4';
+ private movieUrl=window.LINDEN?'public/movies/operation-mole.mp4':gameUrl('/movies/operation-mole.mp4');
  private pickedUrl='';
  private yt:any;
  private ytReady=false;
@@ -154,7 +155,7 @@ export class Theater{
     this.movie.pause();
     this.loadYoutube(state.source.slice(3),true)
    }else{
-    this.frame.removeAttribute('src');this.movie.src=state.source==='default'?'/movies/operation-mole.mp4':state.source
+    this.frame.removeAttribute('src');this.movie.src=state.source==='default'?this.movieUrl:gameUrl(state.source)
    }
    this.alignTimer=window.setInterval(()=>this.align(),800)
   }

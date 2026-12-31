@@ -1,3 +1,4 @@
+import {gameUrl} from './game-origin';
 export type Playback={room:string,source:string,title:string,position:number,playing:boolean,version:number,serverTime?:number};
 export class RoomMedia{
  state:Playback|null=null;
@@ -34,7 +35,7 @@ export class RoomMedia{
  select(source:string){this.send('media',{room:this.room,action:'select',source})}
  async upload(file:File){
   const key=this.key;
-  const response=await fetch('/room-media',{method:'POST',headers:{'x-upload-key':key,'x-media-title':encodeURIComponent(file.name)},body:file});
+  const response=await fetch(gameUrl('/room-media'),{method:'POST',headers:{'x-upload-key':key,'x-media-title':encodeURIComponent(file.name)},body:file});
   if(!response.ok)throw Error('Upload failed');
   const source=await response.text();if(this.key===key&&this.state)this.select(source)
  }

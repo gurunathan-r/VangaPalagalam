@@ -26,6 +26,7 @@ import {townActivities} from './town-activities';
 import {Theater} from './theater';
 import {Effects,type Ground} from './effects';
 import {RoomMedia} from './room-media';
+import {gameOrigin} from './game-origin';
 const clubMedia=new RoomMedia('club',send),cinemaMedia=new RoomMedia('theater',send);
 import {beatStrobe} from './beat-strobe';
 import {manualFireworks,concertFireworks} from './concert-fireworks';
@@ -585,7 +586,7 @@ function connectNeighbors(){
  $('error').textContent='';
  if(location.protocol==='file:'){$('error').textContent='Open the hosted city to sign in.';return}
  $('authenticate').disabled=true;
- socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/live');
+ socket=new WebSocket((gameOrigin||location.origin).replace(/^http/,'ws')+'/live');
  socket.onopen=()=>send('join',{nick:nickname,password:$('password').value,register:$('mode').value==='Create account'});
  socket.onclose=()=>{
   scooter.sync([],self);delete avatar.userData.scooter;action.disabled=false;

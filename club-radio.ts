@@ -1,3 +1,4 @@
+import {gameOrigin,gameUrl} from './game-origin';
 import {ConcertAudio} from './concert-audio';
 import envelope from './concert-envelope.txt?raw';
 import {RoomMedia} from './room-media';
@@ -14,7 +15,7 @@ function readTrack(title:string,url:string):Promise<Track|null>{
 export class ClubRadio{
  private tracks:Track[]=[{
   title:'1 Hour Non Stop Mashup 2026 · Visual Uday',
-  url:window.LINDEN?'public/music/visual-uday-mashup-2026.mp3':'/music/visual-uday-mashup-2026.mp3',
+  url:window.LINDEN?'public/music/visual-uday-mashup-2026.mp3':gameUrl('/music/visual-uday-mashup-2026.mp3'),
   seconds:5084.112
  }];
  private soloTracks:Track[]=[];
@@ -44,6 +45,7 @@ export class ClubRadio{
  private current='';
  private timer=0;
  constructor(readonly shared:RoomMedia,stacks:{x:number,z:number}[]){
+  if(gameOrigin&&location.protocol!=='file:')this.player.crossOrigin='anonymous';
   this.mix=new ConcertAudio(this.player,stacks);
   if(location.protocol==='file:')this.mix.setEnvelope(this.beatEnvelope);
   shared.mount(document.getElementById('club-radio')!);
@@ -97,7 +99,7 @@ export class ClubRadio{
   const tracks=state?this.tracks:[...this.tracks,...this.soloTracks];
   if(!tracks.length){status.textContent='Choose songs for your club rotation.';return}
   let offset=(state?this.shared.position():Date.now()/1000)%tracks.reduce((sum,t)=>sum+t.seconds,0);
-  const track=state&&state.source!=='default'?{url:state.source,title:state.title}:tracks.find(t=>{if(offset<t.seconds)return true;offset-=t.seconds;return false})!;
+  const track=state&&state.source!=='default'?{url:gameUrl(state.source),title:state.title}:tracks.find(t=>{if(offset<t.seconds)return true;offset-=t.seconds;return false})!;
   if(state&&state.source!=='default')offset=this.shared.position()%(this.current===track.url&&this.player.duration>0?this.player.duration:Infinity);
   if(state)this.shared.timeline(this.current===track.url?this.player.duration:0,offset);
   this.player.loop=!!state&&state.source!=='default'||tracks.length===1;

@@ -21,6 +21,7 @@ export function accounts(path){
  }else if(!db.prepare('SELECT 1 FROM users WHERE name=?').get('4k4za')){
   console.warn('Admin login unavailable. Set ADMIN_PASSWORD to initialize the reserved account.')
  }
+ const leaderboard=db.prepare('SELECT name,ms FROM users ORDER BY ms DESC,name LIMIT ?');
  let busy=0;
  return {
   async login({nick,password,register}={}){
@@ -36,7 +37,7 @@ export function accounts(path){
    }finally{busy--}
   },
   save:db.prepare('UPDATE users SET ms=ms+? WHERE name=?'),
-  board:db.prepare('SELECT name,ms FROM users ORDER BY ms DESC,name LIMIT 100'),
+  board:{all:(limit=100)=>leaderboard.all(limit)},
   stock:db.prepare('SELECT coins,bottles,sips,coffees,coffeeSips FROM users WHERE name=?'),
   score:db.prepare('UPDATE users SET coins=coins+1 WHERE name=?'),
   buyCoffee:db.prepare('UPDATE users SET coins=coins-1,coffees=coffees+1 WHERE name=? AND coins>=1'),
