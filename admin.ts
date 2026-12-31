@@ -1,7 +1,7 @@
 type Player={id:string,nick:string,space:string,quiet:boolean};
 import {defaults,shapes,durations} from './server/show.mjs';
 type Settings=typeof defaults;
-const switches=['domeLasers','movieCues','autoFireworks','stage','club','stageLights','clubLights','stageLasers','clubLasers','stageChill','clubChill','disco','floor','snow','strobe','clubStrobe'] as const;
+const switches=['domeLasers','movieCues','autoFireworks','stage','club','stageLights','clubLights','stageLasers','clubLasers','stageChill','clubChill','disco','floor','snow','strobe','clubStrobe','stageFlames'] as const;
 export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
  const get=<T extends HTMLElement=HTMLButtonElement>(id:string)=>document.getElementById(id) as T;
  const panel=get('controls'),launch=get('admin'),roster=get<HTMLSelectElement>('admin-player');
@@ -64,6 +64,7 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
  }
  get('burst').onclick=()=>launchShow(true);
  get('stage-burst').onclick=()=>launchShow(false);
+ get('stage-papers').onclick=()=>apply({stagePapers:true});
  get('stop-burst').onclick=()=>apply({burst:false});
  sky.onchange=()=>apply({sky:sky.value});
  slow.onchange=()=>apply({slow:Number(slow.value)});

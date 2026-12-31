@@ -1,4 +1,4 @@
-export function createFireworks(THREE, { max = 9000, random = Math.random, onBurst = () => {}, flightTime = t => t } = {}) {
+export function createFireworks(THREE, { max = 9000, random = Math.random, onBurst = () => {}, flightTime = t => t, flashRange = 90 } = {}) {
   const group = new THREE.Group();
   group.name = 'fireworks';
 
@@ -27,7 +27,7 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
     Object.assign(p, { x, y, z, vx, vy, vz, r: c.r, g: c.g, b: c.b, life, full: life, gravity, drag, trail, twinkle });
   }
 
-  const flash = new THREE.PointLight(0xffffff, 0, 90, 1);
+  const flash = new THREE.PointLight(0xffffff, 0, flashRange, 1);
   group.add(flash);
 
   const rand = (a, b) => a + random() * (b - a);
@@ -123,6 +123,9 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
 
   return {
     group, update, launch, finale,
+    burstAt(kind, x, y, z, hue = random()) {
+      burst({kind, x, y, z, hue});
+    },
     reset() {
       running = false; queue.length = shells.length = 0;
       cursor = 0; flash.intensity = 0;

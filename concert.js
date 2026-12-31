@@ -274,10 +274,10 @@ export function createConcert(THREE) {
   }
 
   let beats = 0, previous = 0, lastHit = -1, beatLength = 60/124;
-  function update(seconds, pulse, spectrum, strobe = false) {
+  function update(seconds, pulse, spectrum, strobe = false, audioCue = null) {
     time = seconds;
     if (Math.abs(time-lastHit)>1 || time<lastHit) lastHit=time-1;
-    if (pulse>0.22 && pulse>previous+0.025 && time-lastHit>0.21) {
+    if (audioCue ? audioCue.beat : pulse>0.22 && pulse>previous+0.025 && time-lastHit>0.21) {
       const interval=time-lastHit;
       if(interval<.85)beatLength=.7*beatLength+.3*interval;
       beats++; lastHit=time;
@@ -285,28 +285,29 @@ export function createConcert(THREE) {
     previous=pulse;
     const chill = state.mode === 'chill';
     const speed = chill ? 0.3 : 1;
+    const sweep = audioCue ? beats * .65 : time;
     const hue = chill ? 0.6 + Math.sin(time * 0.1) * 0.12 : (Math.floor(beats / 4) * 0.17) % 1;
     const on = state.lights ? 1 : 0;
 
     for (const h of heads) {
-      const p = time * speed + h.i * 0.8;
-      h.pivot.rotation.x = Math.sin(p * 1.3) * 0.45 - 0.15;
-      h.pivot.rotation.z = Math.sin(p * 0.9) * 0.5;
+      const p = sweep * speed + h.i * 0.8;
+      h.pivot.rotation.x = THREE.MathUtils.lerp(h.pivot.rotation.x,Math.sin(p * 1.3) * 0.45 - 0.15,audioCue ? .19 : 1);
+      h.pivot.rotation.z = THREE.MathUtils.lerp(h.pivot.rotation.z,Math.sin(p * 0.9) * 0.5,audioCue ? .19 : 1);
       col.setHSL((hue + (h.i % 2) * 0.33) % 1, 1, 0.55);
       h.spot.color.copy(col);
-      h.spot.intensity = on * (chill ? 120 : 160 + pulse * 220);
+      h.spot.intensity = on * (audioCue ? 55 + pulse * (chill ? 150 : 470) : chill ? 120 : 160 + pulse * 220);
       h.beam.visible = state.lights;
       h.beam.material.uniforms.color.value.copy(col);
-      h.beam.material.uniforms.strength.value = chill ? 0.16 : 0.2 + pulse * 0.18;
+      h.beam.material.uniforms.strength.value = audioCue ? .07 + pulse * .34 : chill ? 0.16 : 0.2 + pulse * 0.18;
       h.lensMat.color.copy(col).multiplyScalar(on || 0.08);
     }
     pars.forEach((m, i) => {
       const chase = chill || (Math.floor(beats * 2) + i) % 3 === 0 ? 1 : 0.2;
-      m.color.setHSL((hue + i * 0.03) % 1, 1, 0.6).multiplyScalar(on ? chase : 0.05);
+      m.color.setHSL((hue + i * 0.03) % 1, 1, 0.6).multiplyScalar(on ? chase*(audioCue ? .25+pulse : 1) : 0.05);
     });
     washes.forEach((l, i) => {
       l.color.setHSL((hue + i * 0.12) % 1, 0.9, 0.55);
-      l.intensity = on * (chill ? 30 : 20 + pulse * 40);
+      l.intensity = on * (audioCue ? 8 + pulse * 95 : chill ? 30 : 20 + pulse * 40);
     });
     front.intensity = on * 45;
 
@@ -315,10 +316,10 @@ export function createConcert(THREE) {
     strobeLight.intensity = flash ? 200 : 0;
 
     lasers.forEach((l, i) => {
-      l.visible = state.lights && state.lasers && !chill;
+      l.visible = state.lights && state.lasers && !chill && (!audioCue || audioCue.laser);
       const k = i % 5 - 2;
-      l.rotation.z = k * 0.28 + Math.sin(time * 1.5) * 0.3 * (i < 5 ? 1 : -1);
-      l.rotation.x = 0.85 + Math.sin(time * 0.7) * 0.25;
+      l.rotation.z = k * 0.28 + Math.sin(sweep * 1.5) * 0.3 * (i < 5 ? 1 : -1);
+      l.rotation.x = 0.85 + Math.sin(sweep * 0.7) * 0.25;
       l.material.color.setHSL((hue + 0.5) % 1, 1, 0.55);
     });
 

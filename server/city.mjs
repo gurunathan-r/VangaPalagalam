@@ -347,6 +347,7 @@ sockets.on('connection',(socket,req)=>{
   if(data.theater==='lights')return status('Theater lights pulsing for 25 seconds');
   if(data.theater==='sequence')return status('Theater celebration started');
   if(data.theater==='stop')return status('Manual theater effects stopped');
+  if(data.stagePapers===true)return status('Concert paper blast launched');
   status(message?'Sent to everyone':data.burst?'Fireworks launched':data.burst===false?'Stopped · scheduled fireworks off':'Settings updated');
   return
  }

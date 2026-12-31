@@ -30,7 +30,8 @@ import {RoomMedia} from './room-media';
 import {gameOrigin} from './game-origin';
 const clubMedia=new RoomMedia('club',send),cinemaMedia=new RoomMedia('theater',send);
 import {beatStrobe} from './beat-strobe';
-import {manualFireworks,concertFireworks} from './concert-fireworks';
+import {audioFirecrackers,manualFireworks,concertFireworks} from './concert-fireworks';
+import {concertStageEffects} from './concert-stage-effects';
 import {createPerformer} from './performer.js';
 import {countdownText,newYearAt} from './new-year';
 import {createConcert} from './concert.js';
@@ -48,10 +49,15 @@ const theater=new Theater(cinemaMedia,()=>{
  yaw=avatar.rotation.y+Math.PI;basis=yaw;pitch=.10;lastInput=NaN;keys.clear();forward=side=0
 });
 const effects=new Effects();
-const fireworks=concertFireworks(concert.group,()=>{
+const concertBurstSound=()=>{
  const distance=Math.hypot(avatar.position.x-stageSite.x,avatar.position.z-stageSite.z+17);
  effects.play('impact','paving',.5/(1+(distance/28)**2))
-},radio.fireworkBeat);let entered=false;
+};
+const fireworks=concertFireworks(concert.group,concertBurstSound,radio.fireworkBeat);
+const reactiveFirecrackers=audioFirecrackers(concert.group,concertBurstSound);
+const updateStageEffects=concertStageEffects(concert.group,concert.stageHeight);
+const silentConcertCue={beat:false,kick:false,crackle:false,pulse:0,laser:false,flash:false};
+let entered=false;
 const scene = new T.Scene();
 const paintball=paintballView(scene,data=>send('paintball',data),()=>self,t=>send('paintball-ping',t));
 const launchFX=manualFireworks(scene,stageSite,(distance)=>effects.play('impact','paving',.45/(1+(distance/32)**2)));
@@ -911,11 +917,14 @@ renderer.setAnimationLoop((now:number)=>{
  if(space==='club'||space==='street')radio.updateConcert(p.x,p.z,yaw,dt);
  // The lighting rig keeps its own rhythm while the music is paused.
  const playing=radio.playing;
+ const uploadedShow=space==='street'&&radio.uploadedConcert;
+ const concertCue=uploadedShow?(radio.mix.cue??silentConcertCue):null;
  const lightTime=playing?radio.playhead:clubMedia.clock()-concertEpoch/1000;
  const lightPulse=playing?radio.mix.pulse:.34*Math.pow(Math.max(0,Math.cos(lightTime*4*Math.PI)),4);
  personalStrobe.intensity=!reducedMotion.matches&&now-lastPersonalFlash<110?85:0;
  if(personalStrobe.intensity)personalStrobe.position.set(p.x,cameraFloor+lift+2.1,p.z);
- const flash=(space==='club'?show.clubStrobe:show.strobe)&&(space==='club'||space==='street')&&strobe(lightTime,lightPulse,true);
+ const flash=(space==='club'?show.clubStrobe:show.strobe)&&(space==='club'||space==='street')&&
+  (concertCue?concertCue.flash&&!reducedMotion.matches:strobe(lightTime,lightPulse,true));
  if(space==='club'&&clubInterior){
   Object.assign(clubInterior.state,{mode:show.clubChill?'chill':'party',lights:show.clubLights,lasers:show.clubLasers,disco:show.disco,floor:show.floor});
   clubInterior.update(dt,lightTime,lightPulse,playing,flash)
@@ -924,15 +933,21 @@ renderer.setAnimationLoop((now:number)=>{
  rail.update(dt,camera,p,yaw,pitch,!!seated);
  const world=rail.world();
  const manual=launchFX(show,clubMedia.clock(),world,camera.position);
+ updateStageEffects(dt,clubMedia.clock(),world==='street',
+  show.stage&&show.stageFlames&&playing&&concertCue?.kick?Math.max(.6,concertCue.pulse):0,
+  show.stagePaperAt,reducedMotion.matches);
+ reactiveFirecrackers(dt,world==='street'&&uploadedShow&&playing&&show.stage&&show.autoFireworks&&!manual&&!reducedMotion.matches,!!concertCue?.crackle);
  if(world==='street'){
   roadside?.update(now/1000,dt,p);
   snow(now/1000,space==='ride'?camera.position.x:p.x,space==='ride'?camera.position.z:p.z,show.snow);
   const clock=clubMedia.clock(),newYear=newYearAt(clock);
   if(Math.floor(clock)!==displayedSecond){displayedSecond=Math.floor(clock);concert.setCountdown(countdownText(newYear))}
-  const scheduled=show.autoFireworks&&!manual;
+  const scheduled=show.autoFireworks&&!manual&&!uploadedShow;
   const switchedAt=scheduled&&show.stage?clubMedia.state?.switchedAt??0:0;
   fireworks(scheduled&&show.stage?clock-concertEpoch/1000:0,scheduled?newYear.finaleAge:null,switchedAt,clock-switchedAt/1000);
-  concert.update(lightTime,lightPulse,!playing||location.protocol==='file:'?null:radio.mix.bins,flash);
+  const stagePulse=concertCue?(reducedMotion.matches?concertCue.pulse*.23:concertCue.pulse):lightPulse;
+  const stageCue=concertCue&&reducedMotion.matches?{...concertCue,beat:false,laser:false}:concertCue;
+  concert.update(lightTime,stagePulse,!playing||location.protocol==='file:'?null:radio.mix.bins,flash,stageCue);
   performer.update(dt,concert.beatPhase(),radio.playing)
  }
  if(space==='cafe')cafeInterior?.update(dt);

@@ -1,10 +1,17 @@
+import {concertOnsets,type ConcertCue} from './concert-onsets';
 // The indoor and outdoor mixes share one transport. Analyse before distance filtering.
 export class ConcertAudio{
  private context:AudioContext|null=null;
  private analyser:AnalyserNode|null=null;
+ private onsetAnalyser:AnalyserNode|null=null;
  private indoor:GainNode|null=null;
+ private master:GainNode|null=null;
+ private muted=false;
+ private beats=concertOnsets();
+ cue:ConcertCue|null=null;
  private stacks:{filter:BiquadFilter,gain:GainNode,pan:StereoPannerNode,x:number,z:number}[]=[];
  readonly bins=new Uint8Array(512);
+ private spectrum=new Uint8Array(1024);
  private bassFloor=0;
  pulse=0;
  private outside=false;
@@ -20,19 +27,34 @@ export class ConcertAudio{
   if(!this.context){
    const ctx=this.context=new AudioContext();
    const source=ctx.createMediaElementSource(this.player);
-   const analyser=this.analyser=ctx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=.25;
-   source.connect(analyser);
-   this.indoor=ctx.createGain();this.indoor.gain.value=0;analyser.connect(this.indoor).connect(ctx.destination);
+   const analyser=this.analyser=ctx.createAnalyser();
+   analyser.fftSize=1024;analyser.smoothingTimeConstant=.25;
+   const onsetAnalyser=this.onsetAnalyser=ctx.createAnalyser();
+   onsetAnalyser.fftSize=2048;onsetAnalyser.smoothingTimeConstant=0;
+   onsetAnalyser.minDecibels=-77;onsetAnalyser.maxDecibels=-16;
+   this.master=ctx.createGain();
+   this.master.gain.value=this.muted?0:1;
+   this.master.connect(ctx.destination);
+   this.player.muted=false;
+   source.connect(onsetAnalyser).connect(analyser);
+   this.indoor=ctx.createGain();this.indoor.gain.value=0;analyser.connect(this.indoor).connect(this.master);
    for(const {x,z} of this.positions){
     const filter=ctx.createBiquadFilter(),gain=ctx.createGain(),pan=ctx.createStereoPanner();
     filter.type='lowpass';filter.Q.value=.65;gain.gain.value=0;
-    analyser.connect(filter).connect(gain).connect(pan).connect(ctx.destination);
+    analyser.connect(filter).connect(gain).connect(pan).connect(this.master);
     this.stacks.push({filter,gain,pan,x,z})
    }
   }
   void this.context.resume().catch(()=>{})
  }
+ setMuted(muted:boolean){
+  this.muted=muted;
+  if(this.master)this.master.gain.setTargetAtTime(muted?0:1,this.context!.currentTime,.025);
+  else this.player.muted=muted;
+ }
+ resetCues(){this.beats.reset();this.cue=null}
  setSpace(space:string){
+  this.resetCues();
   this.outside=space==='street';
   if(this.indoor)this.indoor.gain.setTargetAtTime(space==='club'?1:0,this.context!.currentTime,.04);
   if(!this.outside){
@@ -41,10 +63,14 @@ export class ConcertAudio{
   }
  }
  setEnvelope(bytes:Uint8Array){this.envelope=bytes}
- update(x:number,z:number,yaw:number,dt:number,defaultTrack:boolean){
+ update(x:number,z:number,yaw:number,dt:number,defaultTrack:boolean,reactive=false){
   const ctx=this.context;
   if(ctx&&this.analyser){
    this.analyser.getByteFrequencyData(this.bins);
+   if(reactive&&this.onsetAnalyser&&ctx.state==='running'&&!this.player.paused&&!this.player.ended&&!this.player.seeking&&this.player.readyState>=2){
+    this.onsetAnalyser.getByteFrequencyData(this.spectrum);
+    this.cue=this.beats.sample(this.player.currentTime,this.spectrum,ctx.sampleRate/this.onsetAnalyser.fftSize);
+   }else if(this.cue)this.resetCues();
    let bass=0;for(let i=1;i<=4;i++)bass+=this.bins[i]/1020;
    this.bassFloor+=(bass-this.bassFloor)*(1-Math.exp(-dt*2.7));
    this.pulse=Math.max(this.pulse*Math.exp(-dt*8),Math.min(1,Math.max(0,bass-this.bassFloor)*4+bass*.2));

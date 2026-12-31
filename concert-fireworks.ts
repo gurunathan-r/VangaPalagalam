@@ -5,6 +5,27 @@ import {finaleSeconds} from './new-year.ts';
 
 const interval=120,duration=15,fps=30;
 
+export function audioFirecrackers(stage:T.Group,onBurst:()=>void){
+ const bursts=createFireworks(T,{max:2400,onBurst,flashRange:22});
+ let tail=0,volley=0;
+ stage.add(bursts.group);bursts.group.visible=false;
+ return (dt:number,active:boolean,hit:boolean)=>{
+  if(!active){
+   if(tail>0){bursts.reset();bursts.group.visible=false;tail=0}
+   return;
+  }
+  if(hit){
+   const x=(volley%2===0?-1:1)*(7+volley%3);
+   bursts.burstAt('crackle',x,3.9,-5.5,(volley++*.17)%1);
+   tail=2.4;bursts.group.visible=true;
+  }
+  if(tail<=0)return;
+  bursts.update(dt);
+  tail=Math.max(0,tail-dt);
+  if(tail===0){bursts.reset();bursts.group.visible=false}
+ }
+}
+
 export function concertFireworks(stage:T.Group,onBurst:()=>void,beatOffset:(secondsAgo:number)=>number|null){
  let seed=0,cycle=-1,holiday=false,frame=0,history=0,audible=false;
  const show=createFireworks(T,{

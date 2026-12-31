@@ -28,6 +28,9 @@ export class ClubRadio{
  readonly mix:ConcertAudio;
  get playing(){return this.ytActive?this.yt.playing:!this.player.paused&&!this.player.ended}
  get playhead(){return this.ytActive?this.yt.playhead:this.player.currentTime}
+ get uploadedConcert(){
+  return this.venue==='street'&&/^\/room-media\/[a-f0-9-]{36}$/i.test(this.shared.state?.source??'')
+ }
  updateConcert(x:number,z:number,yaw:number,dt:number){
   if(this.ytActive){
    this.mix.update(x,z,yaw,dt,false);
@@ -43,7 +46,7 @@ export class ClubRadio{
    this.yt.setVolume(.6/(1+Math.pow(distance/23,1.85)));
    return
   }
-  this.mix.update(x,z,yaw,dt,this.current===defaultTrackUrl)
+  this.mix.update(x,z,yaw,dt,this.current===defaultTrackUrl,this.uploadedConcert)
  }
  private beatEnvelope=Uint8Array.from(atob(envelope),c=>c.charCodeAt(0));
  readonly fireworkBeat=(secondsAgo:number)=>{
@@ -116,7 +119,7 @@ export class ClubRadio{
    this.ytActive=false;this.yt.setPlaying(false);
    return
   }
-  this.player.muted=this.muted;
+  this.mix.setMuted(this.muted);
   const state=this.shared.state;
   const status=document.getElementById('track')!;
   const concertDefault=this.venue==='street'&&!this.ytFailed&&(!state||state.source==='default'||state.source.endsWith('/city-soundtrack'));
@@ -143,8 +146,11 @@ export class ClubRadio{
   if(state)this.shared.timeline(this.current===track.url?this.player.duration:0,offset);
   this.player.loop=!!state&&state.source!=='default'||tracks.length===1;
   if(this.current===track.url&&!force&&(!state||Math.abs(this.player.currentTime-offset)<1))return;
-  if(this.current!==track.url){this.player.src=track.url;this.current=track.url}
-  if(this.player.readyState)this.player.currentTime=offset;else this.player.onloadedmetadata=()=>this.sync(true);status.textContent=track.title;
+  if(this.current!==track.url){this.mix.resetCues();this.player.src=track.url;this.current=track.url}
+  if(this.player.readyState){
+   if(Math.abs(this.player.currentTime-offset)>.12)this.mix.resetCues();
+   this.player.currentTime=offset;
+  }else this.player.onloadedmetadata=()=>this.sync(true);status.textContent=track.title;
   if(state&&!state.playing){this.player.pause();return}
   void this.player.play().catch(()=>{if(this.active&&this.current===track.url)status.textContent='Playback paused. Use the music toggle to resume.'})
  }
