@@ -10,24 +10,45 @@ export function concertStageEffects(stage:T.Group,height:number){
  const geometry=new T.PlaneGeometry(1,1);geometry.translate(0,.5,0);
  const flames=flameX.map((x,i)=>{
   const root=new T.Group();root.position.set(x,height+.19,3.55);stage.add(root);
-  const holder=new T.Mesh(new T.CylinderGeometry(.22,.31,.35,12),nozzles);
+  const holder=new T.Mesh(new T.BoxGeometry(.66,.34,.58),nozzles);
   holder.position.y=-.015;root.add(holder);
-  const jet=new T.Group();jet.position.y=.165;jet.visible=false;root.add(jet);
+  const outlet=new T.Mesh(new T.CylinderGeometry(.105,.145,.11,12),nozzles);
+  outlet.position.y=.18;root.add(outlet);
+  const jet=new T.Group();jet.position.y=.23;jet.visible=false;root.add(jet);
   const material=new T.ShaderMaterial({
-   uniforms:{clock:{value:0},seed:{value:i*17},power:{value:0}},
+   uniforms:{clock:{value:0},seed:{value:i*17},power:{value:0},liftOff:{value:0}},
    transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
    vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
    fragmentShader:`varying vec2 v;
-    uniform float clock,seed,power;
+    uniform float clock,seed,power,liftOff;
+    float hash(vec2 cell){
+     return fract(sin(dot(cell,vec2(127.1,311.7))+seed)*43758.5453);
+    }
+    float noise(vec2 p){
+     vec2 cell=floor(p),f=fract(p);
+     vec2 u=f*f*(3.0-2.0*f);
+     return mix(mix(hash(cell),hash(cell+vec2(1,0)),u.x),
+                mix(hash(cell+vec2(0,1)),hash(cell+1.0),u.x),u.y);
+    }
+    float turbulence(vec2 p){
+     return .56*noise(p)+.29*noise(p*2.05+13.0)+.15*noise(p*4.1-9.0);
+    }
     void main(){
      float y=v.y;
-     float bend=(sin(y*12.0-clock*21.0+seed)+sin(y*24.0-clock*31.0))*.044*y;
-     float width=pow(1.0-y,.72)*(.39+.05*sin(y*31.0+clock*22.0+seed));
-     float edge=1.0-smoothstep(width*.37,width+.025,abs(v.x-.5-bend));
-     float flutter=.72+.28*sin(y*38.0-clock*24.0+seed);
-     float fade=edge*(1.0-smoothstep(.7,1.0,y))*flutter*power;
-     vec3 color=mix(vec3(1.0,.91,.45),vec3(1.0,.16,.015),smoothstep(.03,.95,y));
-     gl_FragColor=vec4(color,fade);
+     float flow=y*10.0-clock*12.0;
+     float curl=(turbulence(vec2(4.0,flow))-.48)*.58*y;
+     float detail=turbulence(vec2(v.x*8.5,flow));
+     float width=mix(.033,.33,smoothstep(0.0,.62,y))*(1.0-.68*smoothstep(.73,1.0,y));
+     width*=mix(.53,1.34,noise(vec2(7.0,flow*1.6)));
+     float distance=abs(v.x-.5-curl)+(detail-.50)*y*.26;
+     float rim=1.0-smoothstep(width*.68,width+.055+y*.035,distance);
+     float core=1.0-smoothstep(width*.14,width*.72,distance);
+     float tip=1.0-smoothstep(.72,.99,y+(.5-detail)*.39);
+     float feed=smoothstep(liftOff-.03,liftOff+.045,y);
+     float alpha=rim*tip*feed*power*(.44+.56*detail);
+     vec3 color=mix(vec3(1.0,.15,.012),vec3(1.0,.7,.17),rim);
+     color=mix(color,vec3(1.0,.96,.76),core);
+     gl_FragColor=vec4(color,alpha);
      #include <colorspace_fragment>
     }`
   });
@@ -40,7 +61,8 @@ export function concertStageEffects(stage:T.Group,height:number){
  const paper=new T.InstancedMesh(new T.PlaneGeometry(.14,.075),new T.MeshBasicMaterial({side:T.DoubleSide}),papersPerBlast*2);
  paper.frustumCulled=false;paper.visible=false;paper.instanceMatrix.setUsage(T.DynamicDrawUsage);stage.add(paper);
  const transform=new T.Object3D(),color=new T.Color();
- let heat=0,lastPaperAt=0;
+ const burstDuration=.48;
+ let flameAge=burstDuration,strength=0,angled=false,lastPaperAt=0;
  let blasts:{at:number,particles:{delay:number,vx:number,vy:number,vz:number,spin:number,side:number,color:number}[]}[]=[];
  function addBlast(at:number,reduced:boolean){
   let seed=at>>>0;
@@ -53,14 +75,22 @@ export function concertStageEffects(stage:T.Group,height:number){
   }));
   blasts=[...blasts.slice(-1),{at,particles}];
  }
- return (dt:number,clock:number,visible:boolean,flameHit:number,paperAt:number,reduced:boolean)=>{
-  heat=visible&&!reduced?Math.max(heat*Math.exp(-dt*5.8),flameHit):0;
+ return (dt:number,clock:number,visible:boolean,flameHit:number,paperAt:number,reduced:boolean,crossBurst=false)=>{
+  if(!visible||reduced)flameAge=burstDuration;
+  else if(flameHit>0){flameAge=0;strength=flameHit;angled=crossBurst}
+  else flameAge=Math.min(burstDuration,flameAge+dt);
+  const rise=.25+.75*T.MathUtils.smoothstep(flameAge,0,.11);
+  const fade=1-T.MathUtils.smoothstep(flameAge,.23,burstDuration);
+  const heat=(.62+.38*strength)*fade;
   flames.forEach(({jet,material,glow},i)=>{
-   jet.visible=heat>.06;
-   jet.scale.set(.52+heat*.83,.4+heat*3.15, .52+heat*.83);
+   jet.visible=flameAge<burstDuration;
+   const width=(1.35+strength*1.65)*(.7+rise*.3);
+   jet.scale.set(width,rise*(angled?12.8:7.8+strength*2.1),width);
+   jet.rotation.z=angled?(i===0?-1:1)*Math.PI*.25:0;
    material.uniforms.clock.value=clock%1024;
-   material.uniforms.power.value=heat*(i? .88:1);
-   glow.intensity=heat*33;
+   material.uniforms.power.value=heat;
+   material.uniforms.liftOff.value=.74*T.MathUtils.smoothstep(flameAge,.15,burstDuration);
+   glow.intensity=heat*65;
   });
   if(paperAt&&paperAt!==lastPaperAt&&visible){
    lastPaperAt=paperAt;

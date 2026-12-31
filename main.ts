@@ -935,7 +935,7 @@ renderer.setAnimationLoop((now:number)=>{
  const manual=launchFX(show,clubMedia.clock(),world,camera.position);
  updateStageEffects(dt,clubMedia.clock(),world==='street',
   show.stage&&show.stageFlames&&playing&&concertCue?.kick?Math.max(.6,concertCue.pulse):0,
-  show.stagePaperAt,reducedMotion.matches);
+  show.stagePaperAt,reducedMotion.matches,!!concertCue?.crackle);
  reactiveFirecrackers(dt,world==='street'&&uploadedShow&&playing&&show.stage&&show.autoFireworks&&!manual&&!reducedMotion.matches,!!concertCue?.crackle);
  if(world==='street'){
   roadside?.update(now/1000,dt,p);
