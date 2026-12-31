@@ -19,7 +19,7 @@ import {createSky} from './sky';
 import {cityView} from './city-view';
 import {sites,landmarks,stageSite,registerStage,cafeInterior,cinemaInterior,clubInterior,nearestSeat,type Seat,city,room,initWorld,furnish,blocked,campus,kctFloor,kctWall,onKctGround,underKctRoof,geometryRevision} from './city-world';
 import {say,forget,clearBadges,positionBadge} from './overhead';
-import {Voice} from './voice';
+import {Voice,withinVoiceRange} from './voice';
 import {ClubRadio} from './club-radio';
 import {onCourt,courtFloor,createBasketballs} from './court';
 import {addWinterScenery} from './winter';
@@ -974,7 +974,7 @@ function connectNeighbors(attempt=0){
  for(const player of data){if(player.id===self)continue;
  const local=player.space===space;
  if(!local&&!(space==='ride'&&['hall','street'].includes(player.space))&&!(player.space==='ride'&&['hall','street'].includes(space)))continue;
- ids.add(player.id);if(local&&changed)people.add(new Option(player.nick,player.id));if(local&&player.voice&&Math.hypot(player.x-avatar.position.x,player.z-avatar.position.z)<(voice.allowed.has(player.id)?20:18))nearby.push(player.id);
+ ids.add(player.id);if(local&&changed)people.add(new Option(player.nick,player.id));if(local&&player.voice&&withinVoiceRange(player.x-avatar.position.x,player.z-avatar.position.z,space==='street'?(player.floorY??0)-(avatar.userData.floorY??0):0,voice.allowed.has(player.id)))nearby.push(player.id);
  let e=peers.get(player.id);if(!e){e={g:new T.Group(),key:'',action:'Stand',speed:0,updated:0,x:player.x,z:player.z,yaw:player.yaw,speaking:false};peers.set(player.id,e)}
  if(e.g.userData.space!==player.space){
   e.g.userData.space=player.space;e.updated=0;rail.parent(player.space).add(e.g)

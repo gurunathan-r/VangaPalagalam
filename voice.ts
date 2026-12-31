@@ -17,12 +17,17 @@ export function speechMeter(stream:MediaStream){
  }
 }
 
+export function withinVoiceRange(dx:number,dz:number,dy:number,alreadyNearby:boolean){
+ return Math.abs(dy)<5 && Math.hypot(dx,dz,dy)<(alreadyNearby?20:18)
+}
+
 type Signal={ready?:boolean,sdp?:RTCSessionDescriptionInit,ice?:RTCIceCandidateInit};
 export class Voice{
  stream:MediaStream|null=null;ice:RTCIceServer[]=[];self='';peers=new Map<string,RTCPeerConnection>();audio=new Map<string,HTMLAudioElement>();allowed=new Set<string>();pending=new Map<string,RTCIceCandidateInit[]>();muted=new Set<string>();epoch=0;
  private meter:ReturnType<typeof speechMeter>|null=null;
  private holdUntil=0;
  private nextOffer=0;
+ private nextReady=0;
  private retryAt=new Map<string,number>();
  private blockedAudio=new Set<string>();
  private captureState:(()=>void)|undefined;
@@ -78,12 +83,14 @@ export class Voice{
   if(pc.connectionState==='disconnected')setTimeout(recover,4000)
  };
  pc.onicecandidate=e=>{if(this.peers.get(id)===pc&&e.candidate)this.send('signal',{to:id,packet:{ice:e.candidate.toJSON()}})};pc.ontrack=e=>{if(this.peers.get(id)!==pc)return;const a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.srcObject=e.streams[0]??new MediaStream([e.track]);this.audio.get(id)?.remove();document.body.append(a);this.audio.set(id,a);
+ e.track.onended=()=>{if(this.peers.get(id)===pc){this.drop(id);this.retryAt.delete(id)}};
  e.track.onunmute=()=>{if(this.audio.get(id)===a)this.playAudio(id,a)};
  a.onpause=()=>{if(this.audio.get(id)===a)this.blockedAudio.add(id)};
  this.playAudio(id,a)};return pc}
  async update(ids:string[]){
   this.allowed=new Set(ids.filter(id=>!this.muted.has(id)));
   for(const id of this.peers.keys())if(!this.allowed.has(id))this.drop(id);
+  for(const id of this.pending.keys())if(!this.allowed.has(id))this.pending.delete(id);
   for(const id of this.retryAt.keys())if(!this.allowed.has(id))this.retryAt.delete(id);
   if(!this.stream)return;
   const now=performance.now();
@@ -91,6 +98,8 @@ export class Voice{
    if(this.peers.has(id)||now<(this.retryAt.get(id)??0))continue;
    this.retryAt.set(id,now+4000);
    if(this.self>id){
+    if(now<this.nextReady){this.retryAt.delete(id);continue}
+    this.nextReady=now+100;
     this.send('signal',{to:id,packet:{ready:true}});
     continue;
    }
@@ -107,12 +116,12 @@ export class Voice{
    if(this.peers.get(id)===pc)this.send('signal',{to:id,packet:{sdp:pc.localDescription}});
   }catch{if(this.peers.get(id)===pc)this.drop(id)}
  }
- async signal(id:string,packet:Signal){if(!this.stream||this.muted.has(id)||!packet)return;
+ async signal(id:string,packet:Signal){if(!this.stream||!this.allowed.has(id)||this.muted.has(id)||!packet)return;
  if(packet.ready){
   if(this.self<id&&this.allowed.has(id)){
    // The answerer may have lost its peer while ours still looks connected.
    const previous=this.peers.get(id);
-   if(previous?.remoteDescription)this.drop(id);
+   if(previous&&(previous.remoteDescription||performance.now()>=(this.retryAt.get(id)??0)))this.drop(id);
    if(!this.peers.has(id))this.retryAt.delete(id);
   }
   return
