@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>vanga Palaguvom</title><link rel="stylesheet" href="/style.css"><link href="https://fonts.googleapis.com/css2?family=Baloo+Thambi+2:wght@500;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"></head><body><dialog id="intro" aria-label="Vanga Palagalam loading" style="position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0;background:#0f4c45">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>vanga Palaguvom</title><link rel="stylesheet" href="/style.css"><link href="https://fonts.googleapis.com/css2?family=Baloo+Thambi+2:wght@500;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"></head><body><dialog id="intro" aria-label="Vanga Palagalam loading" style="position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0;background:#0f4c45">
 <div id="intro-art"></div>
 <template id="intro-content">
 <style>
@@ -50,22 +50,28 @@ root.append(document.getElementById('intro-content').content);
 intro.oncancel=e=>e.preventDefault();
 intro.showModal();
 
-const tips=["Tuning the speakers…","Dropping the beat…","Warming up the dance floor…","Calling the gang…"];
 const bar=root.querySelector(".bar"),tip=root.getElementById("tip");
-function setProgress(n){
-  bar.firstElementChild.style.transform="scaleX("+n/100+")";
-  bar.setAttribute("aria-valuenow",n);
-  const text=n<100?tips[Math.min(3,Math.floor(n/25))]:"Ready. Vanga, let’s play!";
-  if(tip.textContent!==text)tip.textContent=text;
+tip.textContent="Loading the city…";
+let failed=false;
+function fail(message){
+  failed=true;bar.hidden=true;tip.textContent=message;
 }
+window.addEventListener("city-startup-error",event=>fail(event.detail));
+window.addEventListener("error",event=>{
+  if(!intro.isConnected||failed)return;
+  if(event instanceof ErrorEvent||event.target instanceof HTMLScriptElement){
+    fail("The city could not start. Reload to try again.");
+  }
+},true);
 const start=performance.now();
 function animate(now){
-  const elapsed=now-start;
-  setProgress(Math.min(100,Math.floor(elapsed/23)));
-  if(elapsed<2500)requestAnimationFrame(animate);
-  else {intro.dataset.finished='true';intro.dispatchEvent(new Event('finished'))}
+  if(!intro.isConnected||failed)return;
+  const progress=Math.min(90,Math.floor((now-start)/22));
+  bar.firstElementChild.style.transform="scaleX("+progress/100+")";
+  bar.setAttribute("aria-valuenow",progress);
+  if(progress===90)tip.textContent="Still loading the game…";
+  else requestAnimationFrame(animate);
 }
-
 requestAnimationFrame(animate);
 })();
 </script>
@@ -79,7 +85,7 @@ requestAnimationFrame(animate);
   <span><strong>00</strong><small>Seconds</small></span>
  </time>
  <p class="launch-note">Sign-in opens when the countdown ends.</p>
- <button type="button" class="launch-host">Host sign-in</button>
+ <button type="button" class="launch-host">Early sign-in</button>
 </dialog>
 <dialog id="login" class="city-dialog"><form id="signin">
 <h2>Welcome to the city</h2>
@@ -87,6 +93,49 @@ requestAnimationFrame(animate);
 <label>Username<input required id="username" autocomplete="username" pattern="[A-Za-z0-9_]{3,22}" maxlength="22" placeholder="3–22 letters, digits or _"></label>
 <label>Password<input required id="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" placeholder="At least 6 characters"></label>
 <p id="error" role="alert"></p><button id="authenticate">Continue →</button><button id="launch-back" type="button" hidden>Back to countdown</button></form></dialog>
+<section id="confession-board" aria-labelledby="confession-title" hidden>
+<div class="confession-content">
+<div id="confession-feed-view">
+<h2 id="confession-title">Confessions</h2>
+<div class="confession-filters" role="group" aria-label="Filter confessions">
+<button type="button" data-category="all" aria-pressed="true">All</button>
+<button type="button" data-category="crush" aria-pressed="false">Crush</button>
+<button type="button" data-category="racing" aria-pressed="false">Racing</button>
+<button type="button" data-category="secrets" aria-pressed="false">Secrets</button>
+</div>
+<ol id="confession-list" aria-label="Recent anonymous confessions"></ol>
+</div>
+<form id="confession-form" hidden>
+<div class="confession-compose-head"><button id="confession-cancel" type="button">Cancel</button><h3>New confession</h3><button class="confession-accent" type="submit">Post</button></div>
+<label for="confession-text">Your confession</label>
+<textarea id="confession-text" maxlength="500" rows="4" placeholder="I have never told anyone that…" required></textarea>
+<div class="confession-swatches" role="group" aria-label="Post background">
+<button type="button" data-color="lilac" aria-label="Lilac background" aria-pressed="true"></button>
+<button type="button" data-color="peach" aria-label="Peach background" aria-pressed="false"></button>
+<button type="button" data-color="mint" aria-label="Mint background" aria-pressed="false"></button>
+<button type="button" data-color="butter" aria-label="Butter background" aria-pressed="false"></button>
+</div>
+<label for="confession-category">Category</label>
+<select id="confession-category"><option value="">Uncategorized</option><option value="crush">Crush</option><option value="racing">Racing</option><option value="secrets">Secrets</option></select>
+<p>Your name is hidden. Keep personal details out of posts and comments.</p>
+</form>
+<div id="confession-about" hidden><h3>About Confessions</h3><p>Posts and replies are anonymous. Reports are visible to city admins.</p></div>
+<p id="confession-status" role="status"></p>
+</div>
+<nav class="confession-nav" aria-label="Confessions navigation"><button id="confessions-refresh" type="button">Feed</button><button id="confession-new" class="confession-accent" type="button" aria-label="New confession">+</button><button id="confession-info" type="button">About</button></nav>
+</section>
+<dialog id="kct-lift" class="city-dialog" aria-labelledby="kct-lift-title">
+<h2 id="kct-lift-title">KCT lift</h2>
+<div class="kct-floor-buttons" aria-label="Choose a floor">
+<button type="button" data-floor="0">Ground</button>
+<button type="button" data-floor="1">Floor 1</button>
+<button type="button" data-floor="2">Floor 2</button>
+<button type="button" data-floor="3">Floor 3</button>
+<button type="button" data-floor="4">Floor 4</button>
+<button type="button" data-floor="5">Floor 5</button>
+</div>
+<form method="dialog"><button>Cancel</button></form>
+</dialog>
 <dialog id="ranking" class="city-dialog"><h2>Hours in the city</h2><ol id="leaders"></ol><form method="dialog"><button>Close</button></form></dialog>
 <section id="controls" aria-label="Admin dashboard" hidden>
 <div class="admin-head"><strong>City controls</strong><button id="admin-hide" title="Hide panel (F2)">Hide ×</button></div>
@@ -104,6 +153,7 @@ requestAnimationFrame(animate);
 <h3>Concert</h3>
 <div class="admin-row"><button id="admin-stage"></button><button id="admin-stageLights">Lights</button><button id="admin-strobe">Strobes</button></div>
 <div class="admin-row"><button id="admin-personal-strobe" type="button">Flash personal light</button></div>
+<div class="admin-row"><button id="admin-concert-track" type="button">Change concert track</button><button id="admin-concert-default" type="button">Restore default track</button><input id="admin-concert-file" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" hidden></div>
 <div class="admin-row"><button id="admin-stageLasers">Lasers</button><button id="admin-stageChill">Chill mode</button></div>
 <div class="admin-row"><button id="admin-stageFlames" type="button">Flame jets</button><button id="stage-papers" type="button">Blast concert papers</button></div>
 <h3>Club Violet</h3>
@@ -136,5 +186,5 @@ requestAnimationFrame(animate);
 <div id="city-notices">
  <div id="server-banner" role="status" aria-atomic="true" hidden><strong>Server announcement</strong><span id="broadcast-text"></span></div>
  <div id="pinned" hidden role="status"></div>
-</div><aside><button id="phone">Phone · P</button><button id="board">Leaderboard</button><button hidden aria-controls="controls" aria-expanded="false" id="admin">Admin dashboard</button><label hidden id="strength">Power <output id="percent">100%</output><input id="power" type="range" min="60" max="140" value="100"></label><button id="open-map" type="button">City map</button><button id="passport-open" type="button">City passport</button><details><summary>Neighbors</summary><button id="join">Sign out</button><button id="mic" disabled>Enable voice</button><p id="status" role="status">Solo play</p><select id="people" aria-label="Neighbors"></select><button id="mute">Mute player</button></details><details id="club-radio" hidden><summary>Club music</summary><a href="https://www.youtube.com/playlist?list=PLHuHXHyLu7BG-gV5fc8y_jir4rKtUPHKr" target="_blank" rel="noopener noreferrer">Open playlist on YouTube ↗</a><small>Choose Shuffle on YouTube.</small><p id="track"></p><button id="music-toggle">Mute music</button><label>Add local songs<input id="songs" type="file" accept="audio/*" multiple></label></details><button id="mouse-lock" type="button" aria-keyshortcuts="L">Lock mouse (L)</button><button id="concert-mute" type="button" hidden>Mute concert</button><button id="sound-toggle" type="button" aria-pressed="true">Sound effects on</button><button id="scooter-sound-toggle" type="button" aria-pressed="true">Scooter sound on</button></aside>
-<details id="roomchat"><summary>Room chat</summary><div id="messages" role="log" aria-label="Room messages" tabindex="0"></div><form id="chat"><input id="msg" placeholder="Message this room" maxlength="160" aria-label="Chat message"><button>Send</button></form></details><section id="hud"><div id="inventory" role="group" aria-label="Inventory"><button data-item="hand" aria-pressed="true">1 Hand</button><button data-item="bat" aria-pressed="false">2 Bat</button><button data-item="popcorn" aria-pressed="false" disabled title="Pick up popcorn at the theater counter">3 Popcorn</button><button data-item="compa" aria-pressed="false" disabled>4 Compa</button><button data-item="coffee" aria-pressed="false" hidden>5 Coffee</button></div><button id="shoot" hidden title="Look toward a hoop and shoot">Shoot ball (B)</button><button id="jump">Jump (Space)</button><button id="swing" hidden>Swing bat (F)</button><button id="fall">Ragdoll (R)</button><button id="use" hidden></button><button id="home" hidden></button><select id="action" aria-label="Emote"></select></section><div id="joy" aria-label="Movement joystick">Move</div><footer>WASD to walk · Shift to run · Drag to look · L to toggle mouse lock · E to interact<br><span id="assets"></span></footer><section id="hug-invite" hidden aria-label="Hug request"><strong id="hug-question" role="status"></strong><button id="hug-yes">Accept hug</button><button id="hug-no">Decline</button></section><div id="arena-celebration" role="status" hidden></div><div id="toast" role="status"></div></div><dialog id="passport" aria-labelledby="passport-title"><div class="passport-heading"><h2 id="passport-title">City passport</h2><button type="button" aria-label="Close passport">Close</button></div><h3>Today’s outing</h3><p></p><ol></ol><h3>Postcard album</h3><div class="postcards"></div><small></small></dialog><script type="module" src="/main.ts"></script></body></html>
+</div><button id="mobile-menu" type="button" aria-controls="game-menu" aria-expanded="false">Menu</button><aside id="game-menu"><button id="touch-controls-toggle" type="button" aria-pressed="false">Touch controls</button><button id="game-fullscreen" type="button" hidden>Fullscreen</button><button id="phone">Phone · P</button><button id="board">Leaderboard</button><button hidden aria-controls="controls" aria-expanded="false" id="admin">Admin dashboard</button><label hidden id="strength">Power <output id="percent">100%</output><input id="power" type="range" min="60" max="140" value="100"></label><button id="open-map" type="button">City map</button><button id="passport-open" type="button">City passport</button><details><summary>Neighbors</summary><button id="join">Sign out</button><button id="mic" disabled>Enable voice</button><p id="status" role="status">Solo play</p><select id="people" aria-label="Neighbors"></select><button id="mute">Mute player</button></details><details id="club-radio" hidden><summary>Club music</summary><a href="https://www.youtube.com/playlist?list=PLHuHXHyLu7BG-gV5fc8y_jir4rKtUPHKr" target="_blank" rel="noopener noreferrer">Open playlist on YouTube ↗</a><small>Choose Shuffle on YouTube.</small><p id="track"></p><button id="music-toggle">Mute music</button><label>Add local songs<input id="songs" type="file" accept="audio/*" multiple></label></details><button id="mouse-lock" type="button" aria-keyshortcuts="L">Lock mouse (L)</button><button id="concert-mute" type="button" hidden>Mute concert</button><button id="sound-toggle" type="button" aria-pressed="true">Sound effects on</button><button id="scooter-sound-toggle" type="button" aria-pressed="true">Scooter sound on</button></aside>
+<details id="roomchat"><summary>Room chat</summary><div id="messages" role="log" aria-label="Room messages" tabindex="0"></div><form id="chat"><input id="msg" placeholder="Message this room" maxlength="160" aria-label="Chat message"><button>Send</button></form></details><section id="hud"><div id="inventory" role="group" aria-label="Inventory"><button data-item="hand" aria-pressed="true"><span class="desktop-key">1 </span>Hand</button><button data-item="bat" aria-pressed="false"><span class="desktop-key">2 </span>Bat</button><button data-item="popcorn" aria-pressed="false" disabled title="Pick up popcorn at the theater counter"><span class="desktop-key">3 </span>Popcorn</button><button data-item="compa" aria-pressed="false" disabled><span class="desktop-key">4 </span>Compa</button><button data-item="coffee" aria-pressed="false" hidden><span class="desktop-key">5 </span>Coffee</button></div><div class="hud-actions" role="group" aria-label="Actions"><button id="touch-boost" type="button" aria-pressed="false" aria-label="Sprint">Sprint off</button><button id="shoot" hidden title="Look toward a hoop and shoot">Shoot<span class="desktop-key"> ball (B)</span></button><button id="jump">Jump<span class="desktop-key"> (Space)</span></button><button id="swing" hidden>Swing bat (F)</button><button id="fall">Ragdoll<span class="desktop-key"> (R)</span></button></div><button id="use" hidden></button><button id="home" hidden></button><select id="action" aria-label="Emote"></select></section><div id="joy" aria-label="Movement joystick"><span aria-hidden="true"></span></div><footer>WASD to walk · Shift to run · Drag to look · L to toggle mouse lock · E to interact<br><span id="assets"></span></footer><section id="hug-invite" hidden aria-label="Hug request"><strong id="hug-question" role="status"></strong><button id="hug-yes">Accept hug</button><button id="hug-no">Decline</button></section><div id="arena-celebration" role="status" hidden></div><div id="toast" role="status"></div></div><dialog id="passport" aria-labelledby="passport-title"><div class="passport-heading"><h2 id="passport-title">City passport</h2><button type="button" aria-label="Close passport">Close</button></div><h3>Today’s outing</h3><p></p><ol></ol><h3>Postcard album</h3><div class="postcards"></div><small></small></dialog><section id="rotate-screen" tabindex="-1" aria-labelledby="rotate-title" hidden><h2 id="rotate-title">Rotate your phone sideways</h2><p>Vanga Palagalam plays in landscape.</p></section><script type="module" src="/main.ts"></script></body></html>

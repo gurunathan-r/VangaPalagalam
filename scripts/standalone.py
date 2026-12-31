@@ -9,6 +9,10 @@ for p in models.rglob('*'):
     payload['files']['/'+p.relative_to(dist).as_posix()]='data:'+mime+';base64,'+base64.b64encode(p.read_bytes()).decode()
 html=(dist/'index.html').read_text()
 js=next((dist/'assets').glob('*.js')).read_text().replace('</script','<\\/script')
+for audio in (dist/'assets').glob('*.mp3'):
+    url='/'+audio.relative_to(dist).as_posix()
+    if url in js:
+        js=js.replace(url,'data:audio/mpeg;base64,'+base64.b64encode(audio.read_bytes()).decode())
 css=next((dist/'assets').glob('*.css')).read_text()
 html=re.sub(r'<script type="module"[^>]*></script>','',html)
 html=re.sub(r'<link rel="stylesheet"[^>]*>',lambda m:'<style>'+css+'</style>',html)

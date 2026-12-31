@@ -18,4 +18,25 @@ request(driver,'horn');request(driver,'horn');
 assert.equal(messages.filter(m=>m.type==='horn').length,3);
 request(rear,'leave');assert(!rear.driver&&!driver.passenger&&driver.driver);
 request(rear,'join');fleet.leave(driver);assert(!rear.driver&&!driver.driver);
-console.log('Scooter seat limit, motion, location, horn, exit and disconnect checks passed')
+const parked=()=>fleet.snapshot().find(vehicle=>vehicle.owner===driver.id);
+assert.equal(parked().driver,null);
+assert.equal(parked().x,10);
+driver.x=12;
+assert.equal(parked().x,10);
+const lock=(p,locked)=>fleet.request(p,{action:'lock',locked},5500);
+const board=p=>fleet.request(p,{action:'join',owner:driver.id},5500);
+lock(rear,true);assert.equal(parked().locked,false);
+lock(driver,true);board(rear);assert.equal(rear.driver,undefined);
+board(driver);assert.equal(driver.driver,driver.id);
+assert.equal(driver.x,10);
+fleet.leave(driver);
+lock(driver,false);board(rear);assert.equal(parked().driver,rear.id);
+fleet.disconnect(rear);assert.equal(parked().driver,null);
+driver.x=20;
+fleet.request(driver,{action:'spawn',yaw:1},8000);
+assert.equal(fleet.snapshot().length,1);
+assert.equal(parked().x,20);
+assert.equal(parked().driver,driver.id);
+fleet.disconnect(driver);
+assert.equal(fleet.snapshot().length,0);
+console.log('Scooter seats, movement, parking, owner locks, replacement, and disconnect checks passed')

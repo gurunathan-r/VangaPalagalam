@@ -1,4 +1,5 @@
 import {arenaPad} from './server/arena-site.mjs';
+import {rankingTrailerX} from './street-ranking';
 import {addTrees} from './trees';
 import {createCafe} from './cafe.js';
 import {cafeMenuNames} from './town-activities';
@@ -6,10 +7,13 @@ import {createTheatre} from './theatre.js';
 import {createClub} from './club.js';
 import {compaBottle} from './compa';
 import * as T from 'three';
-import {streetFixture,interiorFixture,illuminateWindows} from './lighting';
+import {streetFixture,interiorFixture,illuminateWindows,lightKctFacade} from './lighting';
 import {surface,trail} from './surfaces';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {kctNavigation} from './kct-walk';
+import {kctInteract} from './kct-interact';
+import kctBuildingUrl from './media/kct-main-building.glb?url';
 export const sites=[
  {id:'amber',name:'Amber Apartments',x:-21,z:-15,type:'apartments',model:'buildingtypea'},
  {id:'ivy',name:'Ivy Court',x:19,z:-15,type:'apartments',model:'buildingtypej'},
@@ -19,7 +23,7 @@ export const sites=[
  {id:'theater',name:'Movie Theater',x:38,z:19,type:'theater',model:'buildingtypee'},
  {id:'station',name:'West End Station',x:-64,z:16,type:'station',model:'buildingtypee'}
 ];
-import {stageSite,northernLimit,concertFence} from './server/concert-site.mjs';
+import {stageSite,northernLimit,southernLimit,streetHalfWidth,concertFence} from './server/concert-site.mjs';
 export {stageSite};
 export const landmarks=[{id:'concert',name:'Violet Live',x:stageSite.x,z:stageSite.z+17},{id:'park',name:'Linden Park',x:0,z:-32},{id:'market',name:'Market Square',x:64,z:11},{id:'court',name:'West End Court',x:-65,z:-11}];
 export let geometryRevision=0;
@@ -43,6 +47,84 @@ let catalog:Record<string,Record<string,string>>={};
 declare global {interface Window {LINDEN?:{catalog:typeof catalog,files:Record<string,string>}}}
 const manager=new T.LoadingManager();manager.setURLModifier(url=>window.LINDEN?.files[url]||url);
 const loader=new GLTFLoader(manager),cache=new Map<string,Promise<T.Group>>();
+const southRoadEnd=53;
+const kctSite={x:0,z:99.2,w:331.2,d:86.4};
+const kctTreeClearance=[
+ {x:kctSite.x,z:kctSite.z,w:kctSite.w+12,d:kctSite.d+12},
+ {x:0,z:southRoadEnd-4,w:40,d:28}
+];
+let kctModel:ReturnType<typeof kctNavigation>|undefined;
+export const campus=kctInteract();
+
+export function kctFloor(x:number,z:number,previous=.13){
+ if(z>=southRoadEnd&&z<kctSite.z-kctSite.d/2&&Math.abs(x)<6)return .13;
+ if(z<kctSite.z-kctSite.d/2||Math.abs(x)>kctSite.w/2)return undefined;
+ if(campus.riding(x,z,previous))return campus.position().y;
+ return kctModel?.floor(x,z,previous)??.13;
+}
+
+export function kctWall(x:number,y:number,z:number){
+ return campus.wall(x,y,z)||(!campus.clearsModelWall(x,y,z)&&!!kctModel?.wall(x,y,z));
+}
+
+export function onKctGround(x:number,z:number){
+ return z>=kctSite.z-kctSite.d/2-.5&&z<=kctSite.z+kctSite.d/2+.5&&Math.abs(x)<=kctSite.w/2+.5;
+}
+
+export function underKctRoof(x:number,z:number){
+ return !!kctModel&&onKctGround(x,z)&&kctModel.covered(x,z);
+}
+
+async function loadKctBuilding(){
+ try{
+  const {scene}=await loader.loadAsync(kctBuildingUrl);
+  const exterior=new T.Group();
+  scene.updateMatrixWorld(true);
+  const collisionMeshes:T.Mesh[]=[];
+  const finishes=new Map<T.Material,T.BufferGeometry[]>();
+  for(const name of ['Exterior','Roof','Structure']){
+   scene.getObjectByName(name)?.traverse(object=>{
+    if(!(object instanceof T.Mesh)||Array.isArray(object.material))return;
+    // The game mounts the interactive door panels separately.
+    if(/^Door_/.test(object.name))return;
+    if(!/_light$/.test(object.name)&&(!/^Window_/.test(object.name)||/_glass$/.test(object.name)))collisionMeshes.push(object);
+    const geometry=object.geometry.clone().applyMatrix4(object.matrixWorld);
+    const group=finishes.get(object.material)??[];
+    group.push(geometry);
+    finishes.set(object.material,group);
+   });
+  }
+  for(const [material,geometries] of finishes){
+   campus.maskShaft(material);
+   const merged=mergeGeometries(geometries);
+   for(const geometry of merged?[merged]:geometries){
+    const mesh=new T.Mesh(geometry,material);
+    mesh.castShadow=true;
+    mesh.receiveShadow=true;
+    exterior.add(mesh);
+   }
+   if(merged)for(const geometry of geometries)geometry.dispose();
+  }
+  const bounds=new T.Box3().setFromObject(exterior);
+  const center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3());
+  const scale=Math.min(kctSite.w/size.x,kctSite.d/size.z);
+  const verticalScale=scale*1.2;
+  exterior.scale.set(scale,verticalScale,scale);
+  exterior.rotation.y=Math.PI;
+  exterior.position.set(kctSite.x+center.x*scale,.13-bounds.min.y*verticalScale,kctSite.z+center.z*scale);
+  exterior.updateMatrix();
+  const navigation=kctNavigation();
+  for(const mesh of collisionMeshes)navigation.add(mesh,exterior.matrix);
+  kctModel=navigation;
+  city.add(exterior);
+  campus.mount(city);
+  lightKctFacade(city,southRoadEnd);
+  geometryRevision++;
+ }catch(error){
+  console.error('KCT building failed to load',error);
+  document.getElementById('assets')!.textContent='KCT building unavailable.';
+ }
+}
 
 export function slab(parent:T.Group,x:number,z:number,w:number,d:number,h:number,color:string,y=0){
  const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));m.position.set(x,y+h/2,z);m.userData.slab=true;m.receiveShadow=true;m.castShadow=h>.18;parent.add(m);return m
@@ -116,19 +198,24 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
  surface(city,'grass',0,0,500,400,0);
  surface(city,'road',0,0,180,6,.025);
  surface(city,'road',0,(-24-3)/2,8,21,.025);
- surface(city,'road',0,(44+3)/2,8,41,.025);
+ surface(city,'road',0,(southRoadEnd+3)/2,8,southRoadEnd-3,.025);
+ slab(city,kctSite.x,kctSite.z,kctSite.w+.4,kctSite.d+.4,.13,'#b6aa94');
+ const plazaEnd=kctSite.z-kctSite.d/2;
+ slab(city,0,(southRoadEnd+plazaEnd)/2,12,plazaEnd-southRoadEnd,.13,'#c3b9a5');
+ outdoorProps.push(kctSite);
+ const kctBuilding=loadKctBuilding();
  for(const side of [-1,1]){
   for(const x of [-47,47]){
    slab(city,x,side*4.15,86,2.3,.13,'#c3b9a5');surface(city,'paving',x,side*4.15,86,2.3,.132);
   }
-  for(const [start,end] of [[-24,-5.3],[5.3,44]]){
+  for(const [start,end] of [[-24,-5.3],[5.3,southRoadEnd]]){
    slab(city,side*5.1,(start+end)/2,2.2,end-start,.13,'#c3b9a5');surface(city,'paving',side*5.1,(start+end)/2,2.2,end-start,.132);
   }
   for(let x=12;x<90;x+=6)slab(city,x*side,0,2.6,.10,.009,'#e4dabb',.03);
   for(let x=-2.9;x<3.1;x+=.95)slab(city,x,side*6,.50,1.6,.009,'#eee5d4',.03);
   for(let z=-2.2;z<2.3;z+=.9)slab(city,side*7,z,1.55,.50,.009,'#eee5d4',.03);
  }
- for(let z=-19;z<42;z+=6)if(Math.abs(z)>8)slab(city,0,z,.10,2.5,.009,'#e4dabb',.03);
+ for(let z=-19;z<southRoadEnd-2;z+=6)if(Math.abs(z)>8)slab(city,0,z,.10,2.5,.009,'#e4dabb',.03);
  for(const site of sites){
   const sign=Math.sign(site.z),front=site.z-sign*6;
   surface(city,'paving',site.x,(front+sign*5.3)/2,2.3,Math.abs(front-sign*5.3),.131);
@@ -196,12 +283,13 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
  ring.rotation.x=Math.PI/2;ring.position.set(qx,.30,qz);city.add(ring);
  // Leave both sidewalks clear around the Market Street display.
  for(let x=-2;x<=2;x+=.5)outdoorProps.push({x:-10.55+x*Math.cos(.42),z:-7.1-x*Math.sin(.42),w:.6,d:.5});
+ outdoorProps.push({x:-10.55+rankingTrailerX*Math.cos(.42),z:-7.1-rankingTrailerX*Math.sin(.42),w:.55,d:.58});
  outdoorProps.push({x:-7.3,z:-8.45,w:2.45,d:2.45});
  batch(city);
- const trees=addTrees(city,file=>loader.loadAsync(file).then(model=>model.scene),outdoorProps)
+ const trees=addTrees(city,file=>loader.loadAsync(file).then(model=>model.scene),outdoorProps,kctTreeClearance)
   .then(()=>{geometryRevision++})
   .catch(error=>{console.error(error);document.getElementById('assets')!.textContent='Tree models unavailable.'});
- const jobs=[...cache.values(),trees];let ready=0;progress(0,jobs.length);
+ const jobs=[...cache.values(),trees,kctBuilding];let ready=0;progress(0,jobs.length);
  await Promise.allSettled(jobs.map(job=>job.finally(()=>progress(++ready,jobs.length))));
 }
 const outdoorProps:Rect[]=[];
@@ -344,9 +432,18 @@ export function furnish(id:string){
  }
  batch(g)
 }
-export function blocked(x:number,z:number,space:string,ignore?:Rect){
+function kctMovementBlocked(x:number,z:number,feet:number){
+ if(!kctModel||!onKctGround(x,z))return false;
+ if(campus.inside(x,z)&&!campus.riding(x,z,feet))return true;
+ const floor=campus.inside(x,z)?campus.position().y:kctModel.floor(x,z,feet);
+ if(feet>1&&floor===undefined)return true;
+ const y=floor??.13;
+ return kctWall(x,y+.78,z)||kctWall(x,y+1.35,z);
+}
+
+export function blocked(x:number,z:number,space:string,ignore?:Rect,feet=.13,camera=false){
  if(space==='arena')return false;
- if(space==='street')return Math.abs(x)>90||(z<northernLimit(x)||z>51)||outdoorProps.some(r=>r!==ignore&&Math.abs(x-r.x)<r.w/2+.17&&Math.abs(z-r.z)<r.d/2+.17)||sites.some(s=>Math.abs(x-s.x)<7.25&&Math.abs(z-s.z)<6.25);
+ if(space==='street')return Math.abs(x)>streetHalfWidth(z)||z<northernLimit(x)||z>southernLimit(x)||(!camera&&kctMovementBlocked(x,z,feet))||outdoorProps.some(r=>r!==ignore&&r!==kctSite&&Math.abs(x-r.x)<r.w/2+.17&&Math.abs(z-r.z)<r.d/2+.17)||sites.some(s=>Math.abs(x-s.x)<7.25&&Math.abs(z-s.z)<6.25);
  const club=space==='club'?clubInterior:undefined;
  const bounds=space==='theater'?cinemaInterior?.bounds:space==='cafe'?cafeInterior?.bounds:undefined;
  if(bounds){

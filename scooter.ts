@@ -1,11 +1,13 @@
 import * as T from 'three';
+import {scooterSkids} from './scooter-skids';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
-type Rider={id:string,driver?:string,passenger?:string,x:number,z:number,yaw:number,kph:number,lean?:number};
+type Rider={id:string,scooter?:string,driver?:string,passenger?:string,x:number,z:number,yaw:number,kph:number,lean?:number,wheel?:number,drift?:boolean};
+type Vehicle={owner:string,driver:string|null,locked:boolean,x:number,z:number,yaw:number};
 type Clip={source:AudioBufferSourceNode,gain:GainNode};
-type Bike={model:T.Group,mixer:T.AnimationMixer,engine?:Clip,start?:Clip,horn?:Clip};
+type Bike={model:T.Group,mixer:T.AnimationMixer,steering?:T.Group,engine?:Clip,start?:Clip,horn?:Clip};
 export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:number,z:number)=>boolean,enabled:()=>boolean){
- const bikes=new Map<string,Bike>();
+ const bikes=new Map<string,Bike>(),skids=scooterSkids(city);
  let audioContext:AudioContext|undefined;
  const context=()=>audioContext;
  const hud=document.createElement('div');hud.id='speedo';hud.hidden=true;
@@ -14,7 +16,8 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
  const title=hud.querySelector('small')!;
  const speed=hud.querySelector('b')!,meter=hud.querySelector('meter')!,horn=hud.querySelector('button')!;
  const asset=new GLTFLoader().loadAsync('/scooter/scooter.glb').catch(()=>null);
- let riders:Rider[]=[],me='',driver='',velocity=0,heading=0;
+ let riders:Rider[]=[],vehicles:Vehicle[]=[],me='',driver='',velocity=0,heading=0,travelHeading=0,wheel=0,drifting=false;
+ const bikeId=(r:Rider)=>r.scooter??r.id;
  const driving=()=>!!driver&&driver===me;
  const leave=()=>send('scooter',{action:'leave'});
  function honk(){if(driving()){preload();send('scooter',{action:'horn'})}}
@@ -70,11 +73,11 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   const bike=bikes.get(id);if(!bike)return;
   bike.model.removeFromParent();bike.mixer.stopAllAction();
   for(const clip of [bike.engine,bike.start,bike.horn])stop(clip);
-  bikes.delete(id)
+  bikes.delete(id);skids.forget(id)
  }
  async function add(id:string){
   const glb=await asset;
-  if(!glb||bikes.has(id)||!riders.some(r=>r.id===id&&r.driver===id))return;
+  if(!glb||bikes.has(id)||!hasBike(id))return;
   const model=glb.scene.clone(true),mixer=new T.AnimationMixer(model);
   const lamps:T.SpotLight[]=[];
   model.traverse(o=>{if(o instanceof T.SpotLight)lamps.push(o);if(o instanceof T.Mesh){
@@ -94,24 +97,38 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   }
   model.scale.setScalar(1);
   mixer.clipAction(glb.animations[0]).play();
-  const bike:Bike={model,mixer};
+  const front=model.getObjectByName('FrontWheel');
+  let steering:T.Group|undefined;
+  if(front?.parent){
+   steering=new T.Group();steering.position.copy(front.position);
+   front.parent.add(steering);front.position.set(0,0,0);steering.add(front)
+  }
+  const bike:Bike={model,mixer,steering};
   bikes.set(id,bike);city.add(model);
-  void oneShot(id,bike,'start',.7)
+  if(riders.some(r=>r.driver===r.id&&bikeId(r)===id))void oneShot(id,bike,'start',.7)
  }
  function attenuation(id:string){
-  const rider=riders.find(r=>r.id===id),listener=riders.find(r=>r.id===me);
+  const rider=riders.find(r=>r.driver===r.id&&bikeId(r)===id),listener=riders.find(r=>r.id===me);
   if(!rider||!listener)return 0;
   const d=Math.hypot(rider.x-listener.x,rider.z-listener.z);
   return d>34?0:1/(1+(d/8)**2)
  }
+ function hasBike(id:string){
+  return vehicles.some(vehicle=>vehicle.owner===id)||riders.some(r=>r.driver===r.id&&bikeId(r)===id)
+ }
+ function reconcile(){
+  for(const id of bikes.keys())if(!hasBike(id))remove(id);
+  for(const vehicle of vehicles)if(!bikes.has(vehicle.owner))void add(vehicle.owner);
+  for(const rider of riders)if(rider.driver===rider.id&&!bikes.has(bikeId(rider)))void add(bikeId(rider))
+ }
+ function syncVehicles(snapshot:Vehicle[]){vehicles=snapshot;reconcile()}
  function sync(players:Rider[],self:string){
   riders=players;me=self;
   const local=players.find(p=>p.id===me),next=local?.driver||'';
   const changed=driver!==next;
-  if(changed){driver=next;velocity=0;heading=local?.yaw??0}
+  if(changed){driver=next;velocity=0;heading=travelHeading=local?.yaw??0;wheel=0;drifting=false}
   hud.hidden=!driver;horn.hidden=!driving();
-  for(const id of bikes.keys())if(!players.some(p=>p.id===id&&p.driver===id))remove(id);
-  for(const p of players)if(p.driver===p.id&&!bikes.has(p.id))void add(p.id);
+  reconcile();
   return changed
  }
  function clear(x:number,z:number,a:number){
@@ -120,26 +137,50 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   }
   return true
  }
- function drive(dt:number,gas:number,steer:number,actor:T.Group){
+ function drive(dt:number,gas:number,steer:number,handbrake:boolean,actor:T.Group){
   if(!driving())return 0;
   const p=actor.position;
-  const target=gas>0?15:gas<0?-3:0;
-  const rate=gas===0?5:velocity*gas<0?15:7;
+  wheel=T.MathUtils.damp(wheel,-steer*.5,14,dt);
+  const target=handbrake?0:gas>0?15:gas<0?-3:0;
+  const rate=handbrake?(!steer?13:6):gas===0?5:velocity*gas<0?15:7;
   velocity+=T.MathUtils.clamp(target-velocity,-rate*dt,rate*dt);
-  let turn=-steer*dt*1.85*(velocity<0?-1:1);
-  if(clear(p.x,p.z,heading+turn))heading+=turn;else turn=0;
-  actor.rotation.y=heading;
-  const lean=T.MathUtils.clamp(-steer*.42*(Math.abs(velocity)/5),-.42,.42);
-  actor.userData.scooterLean=lean;
+  if(target===0&&Math.abs(velocity)<.35)velocity=0;
+  drifting=handbrake&&Math.abs(velocity)>2.5;
+  if(Math.abs(velocity)<=.07){
+   travelHeading=heading;actor.rotation.y=heading;actor.userData.scooterLean=0;
+   return 0
+  }
+  let turn=wheel*dt*(drifting?5.8:3.7)*Math.min(1,Math.abs(velocity)/2)*Math.sign(velocity);
+  if(!clear(p.x,p.z,heading+turn))turn=0;
+  const nextHeading=heading+turn;
+  const grip=drifting?2.8:18;
+  const slip=Math.atan2(Math.sin(nextHeading-travelHeading),Math.cos(nextHeading-travelHeading));
+  const nextTravel=travelHeading+slip*(1-Math.exp(-grip*dt));
+  const startX=p.x,startZ=p.z;
   const steps=Math.ceil(Math.abs(velocity)*dt/.16);
   for(let i=0;i<steps;i++){
-   const step=velocity*dt/steps,x=p.x+step*Math.sin(heading),z=p.z+step*Math.cos(heading);
-   if(!clear(x,z,heading)){velocity=0;break}
+   const step=velocity*dt/steps,x=p.x+step*Math.sin(nextTravel),z=p.z+step*Math.cos(nextTravel);
+   if(!clear(x,z,nextHeading)){velocity=0;drifting=false;break}
    p.x=x;p.z=z
   }
+  if(p.x!==startX||p.z!==startZ){heading=nextHeading;travelHeading=nextTravel}
+  else{turn=0;travelHeading=heading}
+  actor.rotation.y=heading;
+  actor.userData.scooterLean=T.MathUtils.clamp(wheel*.84*(Math.abs(velocity)/5),-.42,.42);
   return turn
  }
  function update(dt:number,actor:(id:string)=>T.Group|undefined,floor:(x:number,z:number)=>number){
+  skids.update(dt);
+  for(const v of vehicles){
+   if(v.driver)continue;
+   const b=bikes.get(v.owner);if(!b)continue;
+   b.model.position.set(v.x+.2*Math.sin(v.yaw),floor(v.x,v.z),v.z+.2*Math.cos(v.yaw));
+   b.model.rotation.y=v.yaw;
+   if(b.steering)b.steering.rotation.y=0;
+   skids.forget(v.owner);
+   for(const clip of [b.engine,b.start,b.horn])stop(clip);
+   b.engine=b.start=b.horn=undefined
+  }
   for(const r of riders){
    if(!r.driver||r.driver!==r.id)continue;
    const g=actor(r.id);if(!g)continue;
@@ -156,10 +197,14 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
     if(title.textContent!==label)title.textContent=label
    }
    if(r.id===me)r.lean=g.userData.scooterLean||0;
-   const b=bikes.get(r.id);if(!b)continue;
+   const id=bikeId(r),b=bikes.get(id);if(!b)continue;
    b.model.position.set(x+.2*Math.sin(a),floor(x,z),z+.2*Math.cos(a));b.model.rotation.y=a;
-   b.mixer.update(dt*(r.id===me?velocity:kph/3.6)/1.48);
-   const volume=enabled()?attenuation(r.id):0;
+   if(b.steering)b.steering.rotation.y=r.id===me?wheel:r.wheel??0;
+   const skid=r.id===me?drifting:!!r.drift;
+   b.mixer.update(skid?0:dt*(r.id===me?velocity:kph/3.6)/1.48);
+   const rearX=x-.35*Math.sin(a),rearZ=z-.35*Math.cos(a);
+   skids.track(id,rearX,floor(rearX,rearZ),rearZ,skid);
+   const volume=enabled()?attenuation(id):0;
    if(b.start)b.start.gain.gain.value=volume*.7;
    if(b.horn)b.horn.gain.gain.value=volume*.75;
    const engineLevel=volume*.4*Math.min(1,kph/6);
@@ -168,15 +213,20 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
     if(b.engine){
      b.engine.gain.gain.setTargetAtTime(engineLevel,ctx.currentTime,.06);
      b.engine.source.playbackRate.value=.7+.55*Math.min(1,kph/54);
-    }else if(engineLevel>.004)void startEngine(r.id,b,ctx);
+    }else if(engineLevel>.004)void startEngine(id,b,ctx);
    }
   }
  }
- return {sync,drive,update,honk,preload,get active(){return !!driver},get kph(){return Math.abs(velocity)*3.6},
-  beep(id:string){const b=bikes.get(id);if(b)void oneShot(id,b,'horn',.75)},
+ return {sync,syncVehicles,drive,update,honk,preload,get active(){return !!driver},get isDriving(){return driving()},get kph(){return Math.abs(velocity)*3.6},get wheel(){return wheel},get drifting(){return drifting},
+  beep(id:string){
+   const rider=riders.find(r=>r.id===id),key=rider?bikeId(rider):id;
+   const b=bikes.get(key);if(b)void oneShot(key,b,'horn',.75)
+  },
   menu(actor:T.Group,yaw:number,available:boolean){
-   if(driver)return {label:driving()?'Return scooter':'Leave scooter',run:leave};
-   return {label:'Spawn scooter',async run(){
+   const owned=vehicles.find(v=>v.owner===me);
+   const lock=owned?{label:owned.locked?'Unlock scooter':'Lock scooter',run:()=>send('scooter',{action:'lock',locked:!owned.locked})}:undefined;
+   if(driver)return {label:'Get off scooter',run:leave,lock};
+   return {label:owned?'Spawn new scooter':'Spawn scooter',lock,async run(){
     if(!available)return toast('Stand outside on a clear street first.');
     const {x,z}=actor.position;
     if(!clear(x,z,yaw+Math.PI))return toast('Move to an open stretch of road.');
@@ -186,9 +236,19 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    }}
   },
   prompt(x:number,z:number){
-   if(driver)return {label:driving()?'Return scooter':'Get off scooter',run:leave};
-   const d=riders.find(r=>r.driver===r.id&&!r.passenger&&r.kph<=1&&Math.hypot(x-r.x,z-r.z)<2.35);
-   if(d)return {label:'Ride on back',run:()=>{preload();send('scooter',{action:'join',driver:d.id})}}
+   if(driver)return {label:'Get off scooter',run:leave};
+   const close=(r:{x:number,z:number})=>Math.hypot(x-r.x,z-r.z)<2.35;
+   const parked=vehicles.find(v=>!v.driver&&close(v));
+   if(parked){
+    if(parked.locked&&parked.owner!==me)return {label:'Scooter locked',run:()=>toast('That scooter is locked.')};
+    return {label:'Ride scooter',run:()=>{preload();send('scooter',{action:'join',owner:parked.owner})}}
+   }
+   const d=riders.find(r=>r.driver===r.id&&!r.passenger&&r.kph<=1&&close(r));
+   if(d){
+    const vehicle=vehicles.find(v=>v.owner===bikeId(d));
+    if(vehicle?.locked&&vehicle.owner!==me)return {label:'Scooter locked',run:()=>toast('That scooter is locked.')};
+    return {label:'Ride on back',run:()=>{preload();send('scooter',{action:'join',driver:d.id})}}
+   }
   }
  }
 }

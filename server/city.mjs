@@ -1,4 +1,4 @@
-import {canAttemptCitySignIn,cityOpensAt} from './city-launch.mjs';
+import {canAttemptCitySignIn} from './city-launch.mjs';
 import {paintballMatch} from './rail/paintball.mjs';
 import {railBlocked,trainBody,insideTrain} from './rail/geometry.mjs';
 import {scooters} from './scooter.mjs';
@@ -6,7 +6,7 @@ import {phones} from './phone.mjs';
 import {exterior,timetable,cityStop,inCar} from './rail/route.mjs';
 import {railService} from './rail/service.mjs';
 import {arenaExit,insideArenaPad} from './arena-site.mjs';
-import {northernLimit} from './concert-site.mjs';
+import {northernLimit,southernLimit,streetHalfWidth} from './concert-site.mjs';
 import {createServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
 import {lanAddresses,lanTls} from './lan-tls.mjs';
@@ -19,11 +19,17 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../dist/',import.meta.url)),db=process.env.RESIDENTS_FILE||fileURLToPath(new URL('./residents.json',import.meta.url));
 const homes=existsSync(db)?JSON.parse(readFileSync(db,'utf8')):{};
 import {accounts} from './accounts.mjs';
+import {confessionBoard} from './confessions.mjs';
 import {firebaseAccounts} from './firebase-accounts.mjs';
 const users=process.env.FIREBASE_PROJECT_ID?await firebaseAccounts():accounts(db+'.sqlite');
+const confessions=confessionBoard(db+'.sqlite',!!process.env.FIREBASE_PROJECT_ID);
 const frontendOrigin=process.env.FRONTEND_ORIGIN?new URL(process.env.FRONTEND_ORIGIN).origin:null;
 const show={...defaults};
 import {defaults,updateShow} from './show.mjs';
+import kctDoors from './kct-doors.json' with {type:'json'};
+import {insideKctLift,kctLift,kctLiftPosition} from './kct-lift.mjs';
+const openKctDoors=new Set();
+let kctTrip={from:0,to:0,start:0,duration:0};
 const residents=new Map(),pendingPlaytime=new Map(),stockWrites=new Map();
 let savingPlaytime;
 function checkpoint(r){
@@ -197,25 +203,26 @@ function withinHug(a,b){
  return a.space===b.space&&a.space!=='arena'&&Math.hypot(a.x-b.x,a.z-b.z)<=2
 }
 sockets.on('connection',(socket,req)=>{
- if(residents.size>=36){socket.close(1013);return}
+ if(sockets.clients.size-residents.size>48){socket.close(1013);return}
  const origin=req.headers.origin;
  if(origin&&origin!==frontendOrigin&&!['http://','https://'].some(scheme=>origin===scheme+req.headers.host)){
   socket.close(1008);return
  }
  let alive=true;
  socket.on('pong',()=>{alive=true});
+ const authTimeout=setTimeout(()=>{if(!identity)socket.terminate()},30000);
  const heartbeat=setInterval(()=>{
   if(!alive)return socket.terminate();
   alive=false;socket.ping()
  },15000);
- socket.on('close',()=>clearInterval(heartbeat));
+ socket.on('close',()=>{clearInterval(heartbeat);clearTimeout(authTimeout)});
  const id=randomUUID();let identity='',lastBat=0,lastShot=0,lastChat=0,lastTick=0,budget=0,windowStart=0;
  const p={id,item:'hand',nick:'Resident',space:'street',x:0,z:0,yaw:0,style:{},action:'Stand',voice:false,speaking:false};
  let inventory,pendingStock=0;
  const canEquip=item=>item==='coffee'?inventory.coffees>0:
   item==='compa'?inventory.bottles>0:['hand','bat','popcorn'].includes(item);
  let lastCoffee=0,lastOrder=0;
- let lastPapers=0,lastBoard=0,pending=false,retry=0;
+ let lastPapers=0,lastBoard=0,lastConfession=0,pending=false,retry=0;
  const changeStock=(action,onResult)=>{
   if(pendingStock>=16)return;
   pendingStock++;
@@ -255,28 +262,71 @@ sockets.on('connection',(socket,req)=>{
  }catch(error){
   console.error('Could not sign in:',error.code??error.message);
   pending=false;
-  send(socket,'denied','Accounts are temporarily unavailable. Try again.');
+  const retryMessage=error.code==='city/auth-busy'
+  ?'Several players are signing in. Try again in a few seconds.'
+  :error.code==='city/auth-throttled'
+   ?'Too many sign-in attempts. Wait a few minutes and try again.'
+   :'Accounts are temporarily unavailable. Try again.';
+ send(socket,'denied',retryMessage);
   return;
  }
  pending=false;
  if(socket.readyState!==1||shuttingDown)return;
- if(name&&now<cityOpensAt&&name!=='4k4za'){
+ if(name&&!canAttemptCitySignIn(now,name,false)){
   return send(socket,'denied','The city opens at 10:00 PM IST on 31 December.');
  }
- if(!name||residents.size>=36||Array.from(residents.values()).some(r=>r.p.nick===name)){
- send(socket,'denied',name?'Account already online or city full.':'Check login or choose an unused username.');return}
+ if(!name){
+  send(socket,'denied','Check your username and password, or choose an unused username when creating an account.');return
+ }
+ const previous=[...residents.values()].find(r=>r.p.nick===name);
+ if(previous){
+  // Credentials were verified above. Retire the old session before admitting the new one.
+  const closed=new Promise(resolve=>previous.socket.once('close',resolve));
+  previous.socket.terminate();
+  await closed;
+  if(socket.readyState!==1||shuttingDown)return;
+  if([...residents.values()].some(r=>r.p.nick===name)){
+   send(socket,'denied','Another sign-in just completed. Try again.');return
+  }
+ }
+ clearTimeout(authTimeout);
  identity=createHash('sha256').update('account:'+name.toLowerCase()).digest('hex');p.nick=name;p.admin=name==='4k4za';
  const colors=new Set(Array.from(residents.values(),r=>r.color));let color=0;while(colors.has(color))color++;
  if(!residents.size)concertEpoch=Date.now();
- const uploadKey=randomUUID();residents.set(id,{start:performance.now(),uploadKey,socket,p,color,building:homes[identity]?.building});send(socket,'welcome',{time:Date.now(),show,admin:p.admin,stock:inventory,concertEpoch,uploadKey,id,color,home:homes[identity]||null,ice:process.env.ICE_SERVERS?JSON.parse(process.env.ICE_SERVERS):[{urls:'stun:stun.l.google.com:19302'}]});streetBoard(socket);return}
+ const uploadKey=randomUUID();residents.set(id,{start:performance.now(),uploadKey,socket,p,color,building:homes[identity]?.building});send(socket,'welcome',{time:Date.now(),kct:{doors:[...openKctDoors],trip:kctTrip},show,admin:p.admin,stock:inventory,concertEpoch,uploadKey,id,color,home:homes[identity]||null,ice:process.env.ICE_SERVERS?JSON.parse(process.env.ICE_SERVERS):[{urls:'stun:stun.l.google.com:19302'}]});streetBoard(socket);return}
  if(!identity)return;
+ if(type==='kct-door'){
+  if(p.space!=='street'||!Number.isInteger(data?.id)||typeof data.open!=='boolean'||!Object.hasOwn(kctDoors,data.id))return;
+  const [x,y,z,width]=kctDoors[data.id];
+  if(Math.hypot(p.x-x,p.z-z)>2.5||Math.abs((p.floorY??0)-y)>.8)return;
+  if(!data.open&&[...residents.values()].some(({p:player})=>player.space==='street'&&
+    Math.abs(player.x-x)<width/2+.25&&Math.abs(player.z-z)<.32&&Math.abs((player.floorY??0)-y)<.8)){
+   send(socket,'notice','Clear the doorway before closing it.');return;
+  }
+  if(data.open)openKctDoors.add(data.id);else openKctDoors.delete(data.id);
+  for(const {socket:peer} of residents.values())send(peer,'kct-door',{id:data.id,open:data.open});
+  return;
+ }
+ if(type==='kct-lift'){
+  if(p.space!=='street'||!Number.isInteger(data)||data<0||data>=kctLift.floors.length||
+     Math.abs(p.x-kctLift.x)>2.35||Math.abs(p.z-(kctLift.z-kctLift.halfDepth))>3)return;
+  const current=kctLiftPosition(kctTrip,now);
+  if(current.moving||current.floor===data)return;
+  const floor=kctLift.floors.findIndex(y=>Math.abs((p.floorY??0)-y)<.8);
+  if(floor<0)return;
+  const aboard=insideKctLift(p.x,p.z)&&floor===current.floor;
+  if(!aboard&&data!==floor)return;
+  kctTrip={from:current.floor,to:data,start:now,duration:1200+Math.abs(data-current.floor)*850};
+  for(const {socket:peer} of residents.values())send(peer,'kct-lift',{trip:kctTrip,time:now});
+  return;
+ }
  if(type==='admin-teleport'){
   if(!p.admin||!data||![data.x,data.z].every(Number.isFinite))return;
   const {space,x,z}=data;
   const inside=spaces.includes(space)&&space!=='street'||space===homes[identity]?.id;
   if(!inside&&!['street','hall','arena'].includes(space))return;
   const invalid=space==='hall'?railBlocked(x,z,x,z):
-   space==='street'?(Math.abs(x)>90||z<northernLimit(x)||z>51):
+   space==='street'?(Math.abs(x)>streetHalfWidth(z)||z<northernLimit(x)||z>southernLimit(x)):
    space==='arena'?(Math.abs(x)>8||Math.abs(z)>6):Math.abs(x)>25||Math.abs(z)>25;
   if(invalid||insideTrain(trainBody(space,timetable(now/1000)),x,z)){
    return send(socket,'notice','Choose a clear spot within the map.');
@@ -287,6 +337,7 @@ sockets.on('connection',(socket,req)=>{
  if(type==='paintball-ping'&&p.space==='paintball'&&Number.isFinite(data)){send(socket,'paintball-pong',data);return}
  if(type==='paintball'){paintball.request(p,data);return}
  if(p.space==='paintball'&&['enter','rail','arena-queue','action','equip','swing','fall','basketball','hug-request','hug-answer'].includes(type))return;
+ if(type==='phone-view'){p.phoneOpen=data===true;return}
  if(type==='phone'){phone.handle(id,data);return}
  if(type==='scooter'){fleet.request(p,data,now);return}
  if(p.driver&&['rail','enter','arena-queue','hug-request','hug-answer','action','equip','swing','fall','basketball'].includes(type))return;
@@ -295,6 +346,14 @@ sockets.on('connection',(socket,req)=>{
  if(type==='board'&&now-lastBoard>1000){lastBoard=now;try{await flush();send(socket,'board',await users.board.all())}
   catch(error){console.error('Could not load leaderboard:',error.code??error.message);send(socket,'notice','Leaderboard temporarily unavailable.')}
   return}
+ if(type==='confessions'){
+  if(data?.action==='read'&&now-lastConfession<750){
+   send(socket,'confessions',{error:'Wait a moment before refreshing.'});return
+  }
+  lastConfession=now;
+  await confessions(identity,p.admin,data,now,result=>send(socket,'confessions',result));
+  return
+ }
  if(type==='buy'){changeStock('buy');return}
  if(type==='admin'&&p.admin&&data){
   const status=message=>send(socket,'admin-status',message);
@@ -312,7 +371,7 @@ sockets.on('connection',(socket,req)=>{
      if(insideTrain(train,a,b))return false;
      if(space==='ride')return inCar(a,b);
      if(space==='hall')return !railBlocked(a,b,x,z);
-     if(space==='street')return Math.abs(a)<=90&&b>=northernLimit(a)&&b<=51;
+     if(space==='street')return Math.abs(a)<=streetHalfWidth(b)&&b>=northernLimit(a)&&b<=southernLimit(a);
      if(space==='arena')return Math.abs(a)<=8&&Math.abs(b)<=6;
      return a===x&&b===z;
     });
@@ -351,10 +410,14 @@ sockets.on('connection',(socket,req)=>{
   status(message?'Sent to everyone':data.burst?'Fireworks launched':data.burst===false?'Stopped · scheduled fireworks off':'Settings updated');
   return
  }
- if(type==='media'&&p.space==='club'&&!p.admin)return;
  if((type==='equip'&&data==='compa'||type==='move'&&data?.item==='compa')&&!inventory.bottles)p.item='hand';
 
- if(type==='media'){changeMedia(p.space,data,residents,send);return}
+ if(type==='media'){
+  if(p.space==='street'||p.space==='club'){
+   if(p.admin&&data?.room==='club')changeMedia('club',data,residents,send);
+  }else changeMedia(p.space,data,residents,send);
+  return
+ }
  if(type==='hug-request'){
   if(hugInvites.has(id)){send(socket,'notice','You already have a pending hug request.');return}
   const other=residents.get(data);
@@ -487,9 +550,10 @@ sockets.on('connection',(socket,req)=>{
  p.speechLevel=p.speaking&&Number.isFinite(data.speechLevel)?Math.max(0,Math.min(1,data.speechLevel)):0;
  if(p.driver&&p.driver!==id){fleet.follow(p);return}
  if(p.driver)p.kph=Number.isFinite(data.kph)?Math.min(60,Math.max(0,data.kph)):0;
+ if(p.driver){p.wheel=Number.isFinite(data.wheel)?Math.min(.5,Math.max(-.5,data.wheel)):0;p.drift=data.drift===true&&p.kph>9}
  if(p.driver)p.lean=Number.isFinite(data.lean)?Math.max(-.42,Math.min(.42,data.lean)):0;
  if(p.space==='paintball'){paintball.move(p,data.x,data.z);p.paintPitch=Number.isFinite(data.pitch)?Math.max(-1.2,Math.min(1.2,data.pitch)):0}
- else if(p.space!=='ride'&&p.game==null){p.x=Math.max(-90,Math.min(90,data.x));p.z=Math.max(northernLimit(p.x),Math.min(51,data.z))}p.yaw=data.yaw;p.lift=Number.isFinite(data.lift)?Math.max(0,Math.min(2.4,data.lift)):0;p.action=actions.includes(data.action)?data.action:'Stand';
+ else if(p.space!=='ride'&&p.game==null){p.x=Math.max(-streetHalfWidth(data.z),Math.min(streetHalfWidth(data.z),data.x));p.z=Math.max(northernLimit(p.x),Math.min(southernLimit(p.x),data.z))}p.yaw=data.yaw;p.floorY=p.space==='street'&&p.z>=56&&Number.isFinite(data.floorY)?Math.max(0,Math.min(82,data.floorY)):undefined;p.lift=Number.isFinite(data.lift)?Math.max(0,Math.min(2.4,data.lift)):0;p.action=actions.includes(data.action)?data.action:'Stand';
  if(p.driver){p.lift=0;p.action='Stand';p.item='hand'}
  if(p.space==='ride')rail.walk(p,data);
  if(p.space==='hall')paintball.queuePosition(p,p.x,p.z);
@@ -500,14 +564,14 @@ sockets.on('connection',(socket,req)=>{
  }
  for(const [k,max] of Object.entries({head:5,body:2,glasses:6,outfit:5,footwear:5,hair:5,skin:5,shirt:5,pants:5,shoes:5}))if(Number.isInteger(data.style?.[k])&&data.style[k]>=0&&data.style[k]<max)p.style[k]=data.style[k];
  }else if(type==='voice'){p.voice=data===true;if(!p.voice){p.speaking=false;p.speechLevel=0}}
- else if(type==='signal'&&p.voice&&data){const other=residents.get(data.to);if(other?.p.voice&&near(p,other.p))send(other.socket,'signal',{from:id,space:p.space,packet:data.packet})}
+ else if(type==='signal'&&p.voice&&data){const other=residents.get(data.to);if(other?.p.voice&&p.space===other.p.space&&Math.hypot(p.x-other.p.x,p.z-other.p.z)<21)send(other.socket,'signal',{from:id,space:p.space,packet:data.packet})}
  else if(type==='chat'&&typeof data==='string'){
   if(residents.get(id)?.quiet)return send(socket,'notice','Room chat muted by admin.');
   const remaining=(p.admin?900:show.slow)-(now-lastChat);
   if(remaining>0)return send(socket,'notice','Wait '+Math.ceil(remaining/1000)+'s before chatting again.');
   lastChat=now;const text=clean(data);if(text)for(const other of residents.values())if(other.p.space===p.space)send(other.socket,'chat',{from:id,nick:p.nick,text})}
  });
- socket.on('close',()=>{fleet.leave(p);phone.leave(id);paintball.leave(p);rail.leave(p);checkpoint(residents.get(id));void savePlaytime();if(hugInvites.has(id))clearHug(hugInvites.get(id),'Hug request ended.');residents.delete(id);if(arenaRound?.alive.delete(id))finishArena()})
+ socket.on('close',()=>{fleet.disconnect(p);phone.leave(id);paintball.leave(p);rail.leave(p);checkpoint(residents.get(id));void savePlaytime();if(hugInvites.has(id))clearHug(hugInvites.get(id),'Hug request ended.');residents.delete(id);if(arenaRound?.alive.delete(id))finishArena()})
 });
 setInterval(()=>{
  const match=[...residents.values()].filter(({p})=>p.space==='paintball');
@@ -526,8 +590,10 @@ setInterval(()=>{
  const {x}=timetable(Date.now()/1000),world=exterior(x);
  const cx=world==='street'?-64-(x-cityStop):x,cz=world==='street'?36.7:-20;
  const nearby=p=>p.space===world&&Math.hypot(p.x-cx,p.z-cz)<65;
+ const vehicles=fleet.snapshot();
  for(const {p,socket} of residents.values()){
   const platformView=nearby(p);
+  send(socket,'scooters',vehicles);
   send(socket,'people',passengers.filter(other=>other.space===p.space||
    (p.space==='ride'&&nearby(other))||(platformView&&other.space==='ride')))
  }

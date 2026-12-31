@@ -1,4 +1,5 @@
 import {compaBottle} from './compa';
+import {phoneModel} from './phone-model';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
@@ -34,7 +35,7 @@ export function releaseAvatar(group:T.Group){
  group.userData.skeleton?.dispose();
  group.traverse(o=>{
   if(o instanceof T.Sprite)o.material.dispose();
-  if(o instanceof T.Mesh&&!o.userData.sharedBottle){
+  if(o instanceof T.Mesh&&!o.userData.sharedBottle&&!o.userData.sharedPhone){
    if(!(o instanceof T.SkinnedMesh))o.geometry.dispose();
    o.material.dispose()
   }
@@ -106,6 +107,18 @@ export function dress(group:T.Group,s:Style,admin=false){
  mouth.scale.set(.025*face,.0035*face,.003);
  head.add(mouth);
  const rig:Record<string,T.Object3D>={mouth,right:bone('upperarm_R'),left:bone('upperarm_L'),handR:bone('hand_R'),handL:bone('hand_L'),foreL:bone('forearm_L'),foreR:bone('forearm_R'),chest:bone('chest'),head};
+ const handset=new T.Group();handset.position.set(.008,.029,.026);
+ handset.rotation.set(.35,Math.PI,0);handset.visible=false;
+ rig.handL.add(handset);rig.handset=handset;
+ const screenGlow=new T.Mesh(new T.PlaneGeometry(.067,.143),new T.MeshBasicMaterial({
+  color:0x9bd9ff,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending
+ }));
+ screenGlow.position.set(0,-.001,.005);
+ handset.add(screenGlow);rig.phoneScreenGlow=screenGlow;
+ if(group.userData.localPlayer){
+  const light=new T.PointLight(0xa9ddff,0,.9);
+  light.position.set(0,.05,.07);handset.add(light);rig.phoneLight=light
+ }
  group.userData.joints=rig;group.userData.skeleton=skeleton;
  group.userData.mixer=new T.AnimationMixer(group);
  group.userData.clips=Object.fromEntries(model.animations.map(c=>[c.name,c]));
@@ -156,6 +169,26 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
  rig.mouth.scale.set((.025-.005*open)*face,(.0035+.0125*open)*face,.003);
  rig.mouth.position.y=(.039-.005*open)*face;
  const fall=data.fall;
+ const canHoldPhone=!fall&&!airborne&&data.space!=='paintball';
+ const takingPhone=data.phoneOpen===true&&canHoldPhone;
+ const phoneProgress=data.phoneProgress=canHoldPhone
+  ?T.MathUtils.clamp((data.phoneProgress??0)+dt*(takingPhone?1/.58:-1/.48),0,1)
+  :0;
+ const screenAmount=T.MathUtils.smoothstep(phoneProgress,.57,1);
+ rig.handset.visible=phoneProgress>.22&&rig.handset.userData.ready===true;
+ const glowMaterial=rig.phoneScreenGlow.material as T.MeshBasicMaterial;
+ glowMaterial.opacity=.25*screenAmount;
+ if(rig.phoneLight)rig.phoneLight.intensity=.24*screenAmount;
+ if(takingPhone&&!rig.handset.userData.loading){
+  const handset=rig.handset;
+  handset.userData.loading=true;
+  void phoneModel().then(model=>{
+   if(!model||group.userData.joints?.handset!==handset)return;
+   const copy=model.clone(true);
+   copy.traverse(object=>{object.userData.sharedPhone=true});
+   handset.add(copy);handset.userData.ready=true
+  })
+ }
  let name=action==='Stand'&&velocity>.25?(velocity>5.7?'sprint':'walk'):moves[action]||'idle';
  if(airborne)name='jump';
  if(fall){
@@ -233,6 +266,19 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   overlay(hand);hand.quaternion.copy(upper.quaternion).multiply(fore.quaternion).invert()
    .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),tilt))
  }
+ function holdPhone(){
+  if(phoneProgress<=0)return;
+  const lifted=T.MathUtils.smoothstep(phoneProgress,.23,1);
+  const pocket=new T.Vector3(.24,data.scooter?-.31:-.46,.035);
+  const target=pocket.lerp(new T.Vector3(.13,-.045,.31),lifted);
+  target.x+=Math.sin(lifted*Math.PI)*.075;
+  const arm=[rig.left,rig.foreL,rig.handL],base=arm.map(bone=>bone.quaternion.clone());
+  reach(rig.left,rig.foreL,rig.handL,target,1,0);
+  const blend=T.MathUtils.smoothstep(phoneProgress,0,.23);
+  arm.forEach((bone,i)=>bone.quaternion.slerp(base[i],1-blend));
+  rig.handset.rotation.set(T.MathUtils.lerp(.08,.35,lifted),Math.PI,T.MathUtils.lerp(-.28,.025,lifted));
+  overlay(rig.head).x+=.21*screenAmount
+ }
  if(data.scooter){
   const driver=data.scooter==='driver';
   const lean=Number(data.scooterLean)||0;
@@ -253,7 +299,7 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
    overlay(group.getObjectByName(leg)!).x-=.28;
    overlay(group.getObjectByName(shin)!).x+=.47
   }
-  return
+  holdPhone();return
  }
  if(data.paintballId&&data.space==='paintball'&&action!=='Cheer'){
   const pitch=Number(data.paintPitch)||0;
@@ -329,6 +375,7 @@ export function pose(group:T.Group,action:string,t:number,velocity=0,dt=1/60,air
   return
  }
 
+ holdPhone();
  const age=now-(data.swingAt??-Infinity);
  rig.grip.rotation.x=Math.PI/2.8;
  if(rig.grip.visible&&age<610){

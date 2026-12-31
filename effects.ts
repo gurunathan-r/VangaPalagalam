@@ -1,4 +1,4 @@
-import sprintUrl from './audio/sprint.mp3?inline';
+import sprintUrl from './audio/sprint.mp3?url&no-inline';
 export type Cue='enter'|'door'|'seat'|'rise'|'chat'|'key'|'click'|'travel'|'clap'|'voice'|'join'|'step'|'impact'|'sip'|'crunch'|'fireworks';
 export type Ground='paving'|'grass'|'wood'|'tile';
 export class Effects{
@@ -6,14 +6,17 @@ export class Effects{
  private noise?:AudioBuffer;
  private master?:GainNode;
  enabled=localStorage.getItem('vp-effects')!=='off';
- private sprintClip=new Audio(sprintUrl);
+ private sprintClip=new Audio();
  private sprinting=false;
- constructor(){this.sprintClip.loop=true;this.sprintClip.volume=.4}
+ constructor(){this.sprintClip.preload='none';this.sprintClip.loop=true;this.sprintClip.volume=.4}
  sprint(moving:boolean){
   const active=moving&&this.enabled;
   if(active===this.sprinting)return;
   this.sprinting=active;
-  if(active)void this.sprintClip.play().catch(()=>{});
+  if(active){
+   if(!this.sprintClip.getAttribute('src'))this.sprintClip.src=sprintUrl;
+   void this.sprintClip.play().catch(()=>{});
+  }
   else{this.sprintClip.pause();this.sprintClip.currentTime=0}
  }
  unlock(){

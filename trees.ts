@@ -4,6 +4,7 @@ import {northernLimit} from './server/concert-site.mjs';
 
 const species=['shade_tree','birch_tree','pine_tree','coconut_palm'] as const;
 type Tree={x:number,z:number,scale:number,angle:number,kind:number};
+type Footprint={x:number,z:number,w:number,d:number};
 
 export function layout(){
  // Identical placement on every client, including trunk collisions.
@@ -56,17 +57,26 @@ function bake(root:T.Group){
  return mergeGeometries(parts)!
 }
 
-export async function addTrees(city:T.Group,load:(file:string)=>Promise<T.Group>,props:{x:number,z:number,w:number,d:number}[]){
+export async function addTrees(city:T.Group,load:(file:string)=>Promise<T.Group>,props:Footprint[],clearings:Footprint[]){
  const {town,forest}=layout();
  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:1});
  const pose=new T.Object3D();
  await Promise.all(species.map(async(name,kind)=>{
   const geometry=bake(await load('/models/trees/'+name+'.glb'));
+  geometry.computeBoundingBox();
+  const bounds=new T.Box3();
+  function overlapsClearing({x,z,scale,angle}:Tree){
+   pose.position.set(x,0,z);pose.scale.setScalar(scale);pose.rotation.y=angle;pose.updateMatrix();
+   bounds.copy(geometry.boundingBox!).applyMatrix4(pose.matrix);
+   return clearings.some(({x,z,w,d})=>bounds.max.x>=x-w/2&&bounds.min.x<=x+w/2&&
+    bounds.max.z>=z-d/2&&bounds.min.z<=z+d/2);
+  }
   function draw(list:Tree[],near:boolean){
-   if(!list.length)return;
-   const batch=new T.InstancedMesh(geometry,material,list.length);
+   const visible=list.filter(tree=>!overlapsClearing(tree));
+   if(!visible.length)return;
+   const batch=new T.InstancedMesh(geometry,material,visible.length);
    batch.name=name;batch.castShadow=near;batch.receiveShadow=near;
-   list.forEach(({x,z,scale,angle},i)=>{
+   visible.forEach(({x,z,scale,angle},i)=>{
     pose.position.set(x,0,z);pose.scale.setScalar(scale);pose.rotation.y=angle;pose.updateMatrix();
     batch.setMatrixAt(i,pose.matrix);
     if(near){

@@ -40,11 +40,10 @@ export function startLaunchScreen(openLogin:()=>void){
 
  host.onclick=()=>{
   gate.close();
-  heading.textContent='Host sign-in';
+  heading.textContent='Early sign-in';
   mode.selectedIndex=0;
   mode.closest('label')!.hidden=true;
-  username.value='4k4za';
-  username.readOnly=true;
+  username.readOnly=false;
   password.autocomplete='current-password';
   back.hidden=false;
   openLogin();

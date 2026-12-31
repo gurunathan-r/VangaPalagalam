@@ -14,14 +14,14 @@ body{background:#f0dabb;color:#213d39}header{top:18px;left:18px;border-radius:4p
 #welcome[hidden],#gameui[hidden]{display:none}.welcome-wrap{width:min(890px,100%);margin:auto}.welcome-wrap>h1{font:500 clamp(40px,7vw,88px)/1 Georgia,serif;letter-spacing:-.071em;margin:0 0 .24em}
 .welcome-wrap>h1 i{color:#8b513b}#arrival{display:grid;grid-template-columns:1fr 1fr;overflow:hidden;border-radius:24px;background:#fffbef;box-shadow:0 20px 60px #313b272c}
 .portrait-panel{position:relative;display:grid;place-items:center;background:#b6c6ae;min-height:350px;overflow:hidden}
-.portrait-panel #preview{display:block;width:100%;height:100%;min-height:350px;margin:0;border:0;border-radius:0;cursor:grab}.portrait-panel #preview:active{cursor:grabbing}
+.portrait-panel #preview{position:absolute;inset:0;display:block;width:100%;height:100%;margin:0;border:0;border-radius:0;cursor:grab}.portrait-panel #preview[hidden]{display:none}.portrait-panel #preview:active{cursor:grabbing}
 .portrait-panel small{position:absolute;bottom:14px;color:#34554b;pointer-events:none}
 .wardrobe{padding:clamp(17px,3vw,35px)}.wardrobe h2{font:500 29px Georgia;margin:0 0 13px}
 .wardrobe label{margin:7px 0;font-size:14px;font-weight:550}.wardrobe select,.wardrobe input{width:56%;max-width:none}.wardrobe .nickname{border-bottom:1px solid #d7d8c9;padding-bottom:12px;margin-bottom:12px}
 #enter-world{margin-top:15px;width:100%;display:flex;justify-content:space-between;padding:12px 16px;background:#244e42;color:#fff8e7;font-weight:700}
 .palette{display:flex;gap:5px}.swatch{width:25px;height:25px;border-radius:50%;background:var(--swatch);padding:0;border:2px solid #ece7d7}.swatch[aria-pressed=true]{outline:2px solid #254f40}.swatch:hover{background:var(--swatch)}
 #sound-toggle{margin:8px 12px;font-size:13px}
-@media(max-width:620px){#welcome{align-items:start;padding:13px}.welcome-wrap>h1{text-align:center}.portrait-panel,.portrait-panel #preview{height:clamp(170px,26dvh,240px);min-height:0}.portrait-panel small{bottom:5px}#arrival{grid-template-columns:1fr}.wardrobe{padding:12px 19px}.wardrobe h2{font-size:23px}.wardrobe label{margin:4px 0}}
+@media(max-width:620px){#welcome{align-items:start;padding:13px}.welcome-wrap>h1{text-align:center}.portrait-panel{height:clamp(170px,26dvh,240px);min-height:0}.portrait-panel small{bottom:5px}#arrival{grid-template-columns:1fr}.wardrobe{padding:12px 19px}.wardrobe h2{font-size:23px}.wardrobe label{margin:4px 0}}
 .palette-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:9px 0;font-size:14px;font-weight:550}
 
 .player-name{color:white;background:#213731df;padding:2px 8px;border-radius:7px;white-space:nowrap}
@@ -214,6 +214,116 @@ body:has(.cinema-focus) .cinema-watchlist:not([hidden]){position:fixed;z-index:7
 .cinema-watchlist select{max-width:min(100%,72vw)}
 .cinema-watchlist :is(button,select,a){padding:10px 16px;font:inherit}
 body:has(.cinema-focus):has(.cinema-watchlist:not([hidden])) .theater-controls .room-playback{display:none}
+
+#mobile-menu,#touch-boost,#joy{display:none}
+#touch-controls-toggle[aria-pressed=true]{background:#d8eee0}
+.touch-controls #gameui{--map-width:clamp(94px,22vw,130px);--touch-left:max(12px,env(safe-area-inset-left));--touch-right:max(12px,env(safe-area-inset-right));--touch-bottom:max(12px,env(safe-area-inset-bottom));--stick-size:clamp(78px,21vw,110px)}
+.touch-controls #gameui header{left:var(--touch-left);top:var(--map-top);width:min(140px,37vw)}
+.touch-controls #mobile-menu{display:block;position:fixed;min-width:56px;min-height:44px;padding:8px 12px;background:#213d39;color:#fff7d6;border:1px solid #fff7d66b;border-radius:12px;font-weight:700;touch-action:none}
+.touch-controls #mobile-menu{z-index:6;right:var(--map-right);top:calc(var(--map-top) + var(--map-width)*7/11 + 6px)}
+.touch-controls #hud #touch-boost:not([hidden]){display:block;min-width:90px;min-height:44px;background:#304e44;color:#fff9e7;font-weight:700;touch-action:none;user-select:none}
+.touch-controls #hud #touch-boost[aria-pressed=true]{background:#ffe1a3;color:#213d39;box-shadow:0 0 0 2px #fff2cc}
+.touch-controls #gameui #game-menu{display:none;z-index:6;top:calc(var(--map-top) + var(--map-width)*7/11 + 56px);width:min(260px,66vw);max-height:min(50dvh,350px);overscroll-behavior:contain}
+.touch-controls #gameui #mobile-menu[aria-expanded=true]+#game-menu{display:block}
+.touch-controls #game-menu :is(button,summary){min-height:44px}
+.touch-controls #joy{display:flex;left:var(--touch-left);bottom:var(--touch-bottom);width:var(--stick-size);height:var(--stick-size);user-select:none}
+.touch-controls #joy span{width:42%;height:42%;border-radius:50%;background:#fff8dfb3;pointer-events:none}
+.touch-controls #hud{left:auto;right:var(--touch-right);bottom:var(--touch-bottom);transform:none;width:min(58vw,330px);justify-content:flex-end;gap:4px}
+.touch-controls #hud :is(button,select){min-height:44px;padding:8px 10px;border:1px solid #ffffef42;line-height:1.15;font-weight:650}.touch-controls .desktop-key{display:none}.touch-controls #hud #use:not([hidden]){min-width:50%;background:#ffdf9b;color:#193d34}
+.touch-controls #inventory{justify-content:flex-end;flex-wrap:wrap;gap:4px}
+.touch-controls #inventory button{font-size:12px;min-height:38px}
+.touch-controls #roomchat{left:var(--touch-left);bottom:calc(var(--touch-bottom) + var(--stick-size) + 10px);width:min(220px,48vw);max-height:34dvh;overflow:auto;overscroll-behavior:contain}
+.touch-controls #roomchat:not([open]){width:max-content}
+.touch-controls #toast{bottom:calc(var(--touch-bottom) + 115px);max-width:90vw;z-index:9}
+.touch-controls #gameui footer{display:none}
+.touch-controls #signin :is(input,select),.touch-controls #chat input{font-size:16px}
+.touch-controls #speedo{right:var(--touch-right);bottom:calc(var(--touch-bottom) + 125px);padding:6px 10px}
+.touch-controls #controls:not([hidden]){left:var(--touch-left);top:var(--map-top);max-width:calc(100vw - var(--touch-left) - var(--touch-right));max-height:70dvh}
+.playing-rail-game.touch-controls #joy,.playing-rail-game.touch-controls #touch-boost,.playing-rail-game.touch-controls #mobile-menu,body.touch-controls:has(.cinema-focus) #hud #touch-boost:not([hidden]),body.touch-controls:has(.cinema-focus) #joy{display:none}
+body.touch-controls .ph{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));max-width:calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right));max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+body.touch-controls .ph .ph-home{height:28px!important}
+.touch-controls #joy::after{content:'MOVE';position:absolute;bottom:7px;font:700 9px system-ui;letter-spacing:.08em;pointer-events:none}
+.touch-controls #speedo{bottom:calc(var(--touch-bottom) + 185px)}
+@media(max-height:500px){
+ .touch-controls #speedo{bottom:calc(var(--touch-bottom) + 145px)}
+}
+#rotate-screen:not([hidden]){position:fixed;inset:0;z-index:2000;display:grid;place-content:center;gap:12px;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:#10342f;color:#fff8e7;text-align:center}
+#rotate-screen h2,#rotate-screen p{margin:0}
+.hud-actions{display:contents}
+.mobile-device.touch-controls #hud{
+ --action-size:clamp(48px,15dvh,64px);
+ width:min(43vw,292px);max-width:calc(100vw - var(--touch-left) - var(--touch-right) - var(--stick-size) - 18px);
+ display:flex;flex-direction:column;align-items:stretch;gap:8px;pointer-events:none
+}
+.mobile-device.touch-controls #hud>*{pointer-events:auto}
+.mobile-device.touch-controls #inventory{
+ order:3;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overscroll-behavior-x:contain;
+ padding:4px;scrollbar-width:thin;background:#152923cf;border-radius:14px
+}
+.mobile-device.touch-controls #inventory button{flex:none;min-height:40px;border-radius:12px;white-space:nowrap}
+.mobile-device.touch-controls .hud-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px;order:1;pointer-events:none}
+.mobile-device.touch-controls #hud .hud-actions button{
+ width:var(--action-size);height:var(--action-size);min-width:0;min-height:0;padding:4px;border-radius:50%;
+ border:2px solid #fff7de82;background:#213d39e8;color:#fff7df;box-shadow:0 3px 10px #1116;
+ font-size:clamp(10px,2.7dvh,14px);line-height:1.08;white-space:normal;pointer-events:auto
+}
+.mobile-device.touch-controls #hud .hud-actions :is(#shoot,#swing){order:3;width:calc(var(--action-size) + 8px);height:calc(var(--action-size) + 8px);background:#80512de8;border-color:#ffe1a4}
+.mobile-device.touch-controls #hud .hud-actions #touch-boost{order:-1}
+.mobile-device.touch-controls #hud .hud-actions #touch-boost[aria-pressed=true]{background:#ffde9a;color:#233e34;border-color:#fff1c9}
+.mobile-device.touch-controls #hud :is(#use,#home,#action){order:0;align-self:flex-end;width:auto;max-width:100%;min-height:44px}
+.mobile-device.touch-controls #hud #action{order:2;padding-inline:12px}
+.playing-rail-game .mobile-device.touch-controls #hud,.playing-rail-game.mobile-device.touch-controls #hud{display:none}
+
+#confession-board{display:flex;flex:1;flex-direction:column;width:100%;min-width:0;min-height:0;background:#14121f;color:#f4f2fb;border-radius:12px;overflow:hidden;overflow-wrap:anywhere}
+.confession-content{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px}
+#confession-board [hidden],#confession-board[hidden]{display:none!important}
+#confession-board :is(h2,h3){margin:0;color:inherit}
+#confession-title{font-size:clamp(18px,4dvh,26px);padding:3px 2px 10px;letter-spacing:-.035em}
+#confession-board button{font-weight:650}
+.confession-filters{display:flex;gap:5px;overflow-x:auto;scrollbar-width:thin;padding-bottom:8px}
+#confession-board .confession-filters button{background:#282438;border-radius:22px;min-height:33px;white-space:nowrap;padding:5px 10px;font-size:11px}
+#confession-board .confession-filters [aria-pressed=true],#confession-board .confession-accent{background:#c9b8ff;color:#1b1230}
+#confession-list{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+#confession-list>li{padding:10px;background:#1f1c2e;border-radius:16px;--post-accent:#c9b8ff}
+#confession-board [data-confession-color=peach],#confession-board [data-color=peach]{--post-accent:#ffc7a8}
+#confession-board [data-confession-color=mint],#confession-board [data-color=mint]{--post-accent:#a8e6d9}
+#confession-board [data-confession-color=butter],#confession-board [data-color=butter]{--post-accent:#ffe59a}
+#confession-list header{position:static;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;margin:0 0 9px;padding:0;background:none;border:0;border-radius:0;box-shadow:none;color:inherit;width:auto;max-width:none}
+#confession-list header span{width:29px;aspect-ratio:1;border-radius:9px;background:var(--post-accent)}
+#confession-list header strong,#confession-list header small{display:block;font-size:.72rem}
+#confession-list header small,#confession-board :is(label,small),#confession-form p,#confession-about p,#confession-status{color:#b9b0cd}
+#confession-board .confession-report{background:transparent;padding:4px;min-height:32px}
+#confession-list .confession-post-text{margin:0;padding:14px 10px;border-radius:11px;background:var(--post-accent);color:#1b1230;white-space:pre-wrap;font-weight:700;line-height:1.35}
+.confession-post-actions{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
+#confession-list .confession-post-actions button{padding:4px 7px;min-height:32px;background:#282438}
+#confession-list .confession-post-actions [aria-pressed=true]{background:#c9b8ff;color:#1b1230}
+#confession-list details{padding:5px 0 0;border:0;border-top:1px solid #544a65}
+#confession-list summary{padding:4px;color:#e8def5;font-size:.8rem}
+.confession-thread{list-style:none;margin:8px 0;padding:0;display:grid;gap:5px}
+.confession-thread li{padding:6px 8px;background:#29243a;border-radius:8px}
+.confession-thread strong{font-size:.75rem;color:#e2d0f4}
+.confession-thread p{margin:2px 0 0;font-size:.84rem;white-space:pre-wrap}
+#confession-list details textarea{width:100%;padding:6px;border-radius:8px;resize:vertical;font:inherit;font-size:16px}
+#confession-list details form button{margin-top:4px;padding:6px 9px}
+.confession-compose-head{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px;margin-bottom:10px}
+.confession-compose-head h3{font-size:13px;text-align:center}
+.confession-compose-head button{padding:6px!important;min-height:34px;font-size:11px}
+#confession-form label{display:block;font-size:.8rem;margin:6px 0}
+#confession-text{display:block;width:100%;min-height:92px;padding:12px;border:0;border-radius:14px;background:var(--post-accent,#c9b8ff);color:#1b1230;font:700 16px/1.4 system-ui;resize:vertical}
+#confession-text::placeholder{color:#423856}
+#confession-category{width:100%;max-width:none;font-size:16px}
+.confession-swatches{display:flex;gap:6px;margin:9px 0}
+#confession-board .confession-swatches button{width:32px;height:32px;padding:0;border-radius:9px;background:var(--post-accent,#c9b8ff)}
+.confession-swatches button[aria-pressed=true]{outline:2px solid white;outline-offset:2px}
+#confession-form p,#confession-status,#confession-about p{font-size:.74rem}
+#confession-status:empty{display:none}
+.confession-nav{flex-shrink:0;display:flex;align-items:center;justify-content:space-around;gap:5px;padding:6px;background:#1a1728}
+#confession-board .confession-nav button{padding:6px 9px;min-height:36px}
+#confession-board .confession-nav .confession-accent{min-width:42px;font-size:19px;padding-block:2px}
+
+.kct-floor-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.kct-floor-buttons button{min-height:44px}
+.kct-floor-buttons button:disabled{opacity:.55;cursor:default}
 
 #city-launch{width:min(42rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);border:1px solid #e2b77757;border-radius:25px;padding:clamp(1.25rem,5vw,3rem);background:linear-gradient(150deg,#192f36,#0d2027 70%);color:#fff6e4;text-align:center;box-shadow:0 24px 80px #020d15a6}
 #city-launch::backdrop{background:radial-gradient(ellipse at 50% 88%,#665039,#172b32 53%,#07131d 90%)}

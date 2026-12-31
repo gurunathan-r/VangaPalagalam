@@ -54,7 +54,8 @@ export async function firebaseAccounts(){
  });
  return {
   async login({nick,password,register}={}){
-   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<6||password.length>128||busy>=4)return;
+   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<6||password.length>128)return;
+   if(busy>=4)throw Object.assign(new Error('Sign-in is busy'),{code:'city/auth-busy'});
    const uid=accountId(nick),email=accountEmail(nick);
    if(register===true&&nick.toLowerCase()===adminName)return;
    busy++;
@@ -73,7 +74,14 @@ export async function firebaseAccounts(){
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({email,password,returnSecureToken:true}),signal:AbortSignal.timeout(8000)
      });
-     if(response.status===400||response.status===429)return;
+     if(response.status===429)throw Object.assign(new Error('Firebase sign-in throttled'),{code:'city/auth-throttled'});
+     if(response.status===400){
+      const code=(await response.json()).error?.message;
+      if(code?.startsWith('TOO_MANY_ATTEMPTS_TRY_LATER')){
+       throw Object.assign(new Error('Firebase sign-in throttled'),{code:'city/auth-throttled'});
+      }
+      return;
+     }
      if(!response.ok)throw new Error('Firebase sign-in failed with HTTP '+response.status);
      if((await response.json()).localId!==uid)return;
      user=await auth.getUser(uid);
@@ -85,8 +93,8 @@ export async function firebaseAccounts(){
   },
   save:{run:(ms,name)=>ref(name).update({ms:FieldValue.increment(ms)})},
   board:{async all(limit=100){
-   const snapshot=await profiles.orderBy('ms','desc').limit(limit+1).get();
-   return snapshot.docs.filter(doc=>doc.id!==accountId(adminName)).slice(0,limit)
+   const snapshot=await profiles.orderBy('ms','desc').limit(limit+2).get();
+   return snapshot.docs.filter(doc=>doc.id!==accountId(adminName)&&doc.id!==accountId('test1')).slice(0,limit)
     .map(doc=>{const {name,ms}=doc.data();return {name,ms}});
   }},
   stock:{async get(name){return stockFrom((await ref(name).get()).data())}},

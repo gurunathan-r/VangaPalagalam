@@ -1,7 +1,9 @@
 import * as T from 'three';
 import {dress,initial,pose} from './avatar';
+import trailerUrl from './media/leaderboard-trailer.mp4?url';
 
 type Row={name:string,ms:number};
+export const rankingTrailerX=-3.95;
 const gold=0xffbf50,ink=0x133139;
 function panel(parent:T.Group,w:number,h:number,x:number,y:number,z:number){
  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=Math.round(1024*h/w);
@@ -25,6 +27,33 @@ export function streetRanking(city:T.Group){
  block(board,0,2.15,0,4.6,3.22,.24,ink);
  block(board,0,3.79,0,4.72,.085,.37,gold);
  const {ctx:c,texture}=panel(board,4.4,3,0,2.15,.123);
+ const trailer=new T.Group();
+ trailer.position.x=rankingTrailerX;
+ board.add(trailer);
+ block(trailer,0,.55,0,.2,1.1,.22,ink);
+ block(trailer,0,.12,0,.55,.24,.58,0x526664);
+ block(trailer,0,1.8,0,2.64,1.56,.24,ink);
+ block(trailer,0,2.6,0,2.7,.06,.3,gold);
+ const video=document.createElement('video');
+ video.preload='none';
+ video.muted=true;
+ video.loop=true;
+ video.playsInline=true;
+ const trailerTexture=new T.VideoTexture(video);
+ trailerTexture.colorSpace=T.SRGBColorSpace;
+ const screen=new T.Mesh(new T.PlaneGeometry(2.48,2.48*9/16),new T.MeshBasicMaterial({map:trailerTexture,toneMapped:false}));
+ screen.position.set(0,1.8,.123);
+ trailer.add(screen);
+ const trailerPosition=trailer.getWorldPosition(new T.Vector3());
+ let trailerNearby=false;
+ function updateTrailer(viewer:T.Vector3|null){
+  const shouldPlay=!!viewer&&viewer.distanceToSquared(trailerPosition)<(trailerNearby?22**2:18**2);
+  if(shouldPlay===trailerNearby)return;
+  trailerNearby=shouldPlay;
+  if(!shouldPlay){video.pause();return}
+  if(!video.src)video.src=trailerUrl;
+  void video.play().catch(()=>{});
+ }
  let previous='';
  function render(rows:Row[]){
   const lines=rows.slice(0,5).map(r=>[r.name,(r.ms/3600000).toFixed(2)+' h']);
@@ -59,7 +88,7 @@ export function streetRanking(city:T.Group){
  halo.add(gems);
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  let near=false,waveUntil=0;
- return {render,update(t:number,dt:number,player:T.Vector3){
+ return {render,updateTrailer,update(t:number,dt:number,player:T.Vector3){
   const distance=player.distanceTo(base.position);
   if(distance>35){near=false;return}
   if(!near&&distance<7){waveUntil=t+2.5;near=true}

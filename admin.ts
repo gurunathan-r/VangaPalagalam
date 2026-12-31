@@ -86,7 +86,7 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
    signature=key;
    const old=roster.value;
    players=data.filter(p=>p.id!==me);
-   get('admin-count').textContent=data.length+' / 36 online';
+   get('admin-count').textContent=data.length+' online';
    roster.replaceChildren(...players.map(p=>new Option(p.nick+' · '+p.space+(p.quiet?' · muted':''),p.id)));
    if(!players.length)roster.add(new Option('No other players',''));
    if(players.some(p=>p.id===old))roster.value=old;

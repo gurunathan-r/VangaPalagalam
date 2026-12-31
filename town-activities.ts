@@ -3,17 +3,17 @@ import * as T from 'three';
 import {dress,pose,initial} from './avatar';
 import books from './library-books.json';
 
-import dosa from './audio/dialogue/dosa.mp3?inline';
-import sandwich from './audio/dialogue/sandwich.mp3?inline';
-import cake from './audio/dialogue/cake.mp3?inline';
-import coffee from './audio/dialogue/coffee.mp3?inline';
-import soda from './audio/dialogue/soda.mp3?inline';
-import menuVoice from './audio/dialogue/menu.mp3?inline';
-import dosaTip from './audio/dialogue/dosa-tip.mp3?inline';
-import welcomeCafe from './audio/dialogue/welcome-cafe.mp3?inline';
-import borrow from './audio/dialogue/borrow.mp3?inline';
-import bookTip from './audio/dialogue/book-tip.mp3?inline';
-import welcomeLibrary from './audio/dialogue/welcome-library.mp3?inline';
+import dosa from './audio/dialogue/dosa.mp3?url&no-inline';
+import sandwich from './audio/dialogue/sandwich.mp3?url&no-inline';
+import cake from './audio/dialogue/cake.mp3?url&no-inline';
+import coffee from './audio/dialogue/coffee.mp3?url&no-inline';
+import soda from './audio/dialogue/soda.mp3?url&no-inline';
+import menuVoice from './audio/dialogue/menu.mp3?url&no-inline';
+import dosaTip from './audio/dialogue/dosa-tip.mp3?url&no-inline';
+import welcomeCafe from './audio/dialogue/welcome-cafe.mp3?url&no-inline';
+import borrow from './audio/dialogue/borrow.mp3?url&no-inline';
+import bookTip from './audio/dialogue/book-tip.mp3?url&no-inline';
+import welcomeLibrary from './audio/dialogue/welcome-library.mp3?url&no-inline';
 
 type SpokenLine={text:string,clip:string};
 const menu=[

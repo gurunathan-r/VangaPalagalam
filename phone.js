@@ -7,7 +7,18 @@ const CSS = `
 .ph.open{display:flex}.ph-bar{display:flex;justify-content:space-between;padding:8px 16px 4px;font-size:12px;opacity:.75}
 .ph-body{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:10px;overflow:auto}
 .ph button{border:0;border-radius:14px;background:#2c313b;color:#fff;font:inherit;padding:10px 14px;cursor:pointer}
-.ph .app{width:100%;flex:1;font-size:20px;border-radius:24px}.ph .green{background:#1f9d4d}.ph .red{background:#d1453b}
+body .ph.ph-model{width:min(270px,calc(50dvh - 12px));height:auto;aspect-ratio:1/2;border:0;background-color:transparent;background-position:center;background-repeat:no-repeat;background-size:100% 100%;padding:12px 12px 10px;box-shadow:none;border-radius:0}
+.ph-model .ph-body{border-radius:10px;background:#111722df;padding:6px}
+.ph .ph-launcher{position:relative;isolation:isolate;container-type:inline-size;background:#1d1a45;padding:0;gap:0}
+.ph-launcher-art svg{display:block;width:100%;height:100%}
+.ph-launcher-art{position:absolute;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none}
+.ph-launcher .ph-time{margin:8% 0 0;color:#fff;font:600 clamp(26px,20cqw,80px)/1.15 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.ph-apps{width:100%;box-sizing:border-box;padding:0 4%;margin-top:11%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2%}
+.ph .ph-app{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:0;background:none;color:#fff;font:600 clamp(7px,3.35cqw,13px)/1.15 system-ui,sans-serif;overflow-wrap:anywhere}
+.ph-app-icon{width:83%;aspect-ratio:1;display:grid;place-items:center;border-radius:30%;background:var(--app-color)}
+.ph-app-icon svg{width:52%;height:52%}
+.ph-model .ph-bar{padding:5px 3px;align-items:center;gap:4px}
+.ph-model .ph-bar button{padding:4px 7px}.ph-model .ph-bar span{overflow:hidden;text-overflow:ellipsis}.ph .green{background:#1f9d4d}.ph .red{background:#d1453b}
 .ph .row{display:flex;gap:10px;align-items:center;justify-content:center;width:100%;flex-shrink:0}
 .ph .who{width:100%;display:flex;justify-content:space-between;flex-shrink:0}.ph .who:disabled{opacity:.45}
 .ph .big{font-size:24px;margin-top:60px}.ph .grow{flex:1}
@@ -15,15 +26,27 @@ const CSS = `
 .ph .shutter{width:58px;height:58px;border-radius:50%;background:#fff;border:5px solid #888}
 .ph-home{border-radius:8px!important;width:90px;height:6px;padding:0!important;margin:6px auto 9px;background:#fff6!important;flex-shrink:0}`;
 
+import {phoneShell} from './phone-model';
 import {speechMeter} from './voice';
+const HOME_WALLPAPER = `<svg aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice"><rect fill="#1d1a45"></rect><circle cx="285" cy="270" r="62" fill="#ff9d6c"></circle><path d="M0 560L110 420L210 540L300 450L390 540V844H0Z" fill="#35296b"></path><path d="M0 640Q120 560 230 650T390 640V844H0Z" fill="#171433"></path><path d="M150 844C330 760 60 720 250 650" fill="none" stroke="#c9b8ff" stroke-width="10" stroke-dasharray="22 14"></path></svg>`;
+const HOME_APPS = [
+  ['garage', 'Garage', '#b85a0e', 'M3 10l9-6 9 6v10H3zM7 20v-7h10v7M7 16h10'],
+  ['call', 'Call', '#1c7c40', 'M5 4h4l2 5-3 2a12 12 0 005 5l2-3 5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2'],
+  ['camera', 'Camera', '#4a5063', 'M4 8h4l2-3h4l2 3h4v11H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7z'],
+  ['confessions', 'Confession', '#7d3a9c', 'M4 5h16v11H9l-5 4zM9 9h6M9 12h4'],
+];
 function callMeter(stream){
  try{return speechMeter(stream)}catch{return null}
 }
-export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,enabled,blocked,toast}) {
+export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onConfessions,enabled,blocked,toast}) {
   const style = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: CSS }));
   const el = (tag, cls, text, click) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (click) e.onclick = () => { e.blur(); click(); }; return e; };
   const root = el('div', 'ph'), bar = el('div', 'ph-bar'), clock = el('span'), net = el('span', null, 'connecting');
-  const body = el('div', 'ph-body');
+  const body = el('div', 'ph-body'),confessions=document.getElementById('confession-board');
+  const homeClock = el('div', 'ph-time');
+  const art = el('div', 'ph-launcher-art');
+  art.innerHTML = HOME_WALLPAPER;
+  let shellReady=false;
   const close=el('button','dismiss','×',()=>open(false));close.ariaLabel='Close phone';
   bar.append(clock,net,close); root.append(bar, body, el('button', 'ph-home', '', () => show('home'))); document.body.append(root);
   root.querySelector('.ph-home').ariaLabel='Phone home';
@@ -43,24 +66,42 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,ena
   let lastFrame = 0, zoom = 1, timerLabel = null;
 
   /* ---------- screens ---------- */
-  function show(s) { if(call)return; screen = s;lastFrame=0; render(); }
+  function show(s) { if(call)return; screen = s;lastFrame=0; render(); if(s==='confessions')onConfessions(); }
   function open(on) {
     root.classList.toggle('open', on);
+    if(on&&!shellReady){shellReady=true;void phoneShell(root)}
     if(on&&document.pointerLockElement)document.exitPointerLock();
     onToggle?.(on);
   }
   const isOpen = () => root.classList.contains('open');
   function render() {
+    const onHome = !call && screen === 'home';
+    body.classList.toggle('ph-launcher', onHome);
+    clock.style.visibility = onHome ? 'hidden' : '';
     body.replaceChildren(); timerLabel = null;
     if (call) return renderCall();
-    if (screen === 'home') body.append(el('button', 'app green', '📞 Call', () => show('call')), el('button', 'app', '📷 Camera', () => show('camera')),el('button','app','🛵 Garage',()=>show('garage')));
+    if (onHome) {
+      const apps = el('div', 'ph-apps');
+      for (const [page, label, color, path] of HOME_APPS) {
+        const app = el('button', 'ph-app', null, () => show(page));
+        const icon = el('span', 'ph-app-icon');
+        icon.style.setProperty('--app-color', color);
+        icon.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+        app.append(icon, el('span', null, label));
+        apps.append(app);
+      }
+      homeClock.textContent = new Date().toTimeString().slice(0, 5);
+      body.append(art, homeClock, apps);
+    }
+    if(screen==='confessions'){confessions.hidden=false;body.append(confessions)}
     if(screen==='garage'){
       const vehicle=garage();
-      const controls=el('p',null,'W / S    Accelerate and brake\nA / D    Steer\nH          Horn\nE          Get off');
+      const run=action=>{open(false);screen='home';action.run();render()};
+      const controls=el('p',null,'W / S    Accelerate and brake\nA / D    Steer\nSpace    Drift brake\nH          Horn\nE          Get off or ride');
       controls.style.cssText='white-space:pre-line;line-height:2;color:#bad2df';
-      body.append(el('div','big','City scooter'),el('p',null,'Two seats · Market Street'),el('button','green',vehicle.label,()=>{
-        open(false);screen='home';vehicle.run();render()
-      }),controls)
+      body.append(el('div','big','City scooter'),el('button','green',vehicle.label,()=>run(vehicle)));
+      if(vehicle.lock)body.append(el('button',null,vehicle.lock.label,()=>run(vehicle.lock)));
+      body.append(controls)
     }
     if (screen === 'call') {
       if (note) body.append(el('div', null, note));
@@ -93,14 +134,6 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,ena
         el('button', 'red', 'Delete', () => { photos.splice(i, 1); show(photos.length ? 'gallery' : 'camera'); }),
         el('button', null, '›', () => { i = (i + 1) % photos.length; paint(); }));
       paint(); body.append(img, row, el('button', null, 'Back to camera', () => show('camera')));
-    if(screen==='garage'){
-      const vehicle=garage();
-      const controls=el('p',null,'W / S    Accelerate and brake\nA / D    Steer\nH          Horn\nE          Get off');
-      controls.style.cssText='white-space:pre-line;line-height:2;color:#bad2df';
-      body.append(el('div','big','City scooter'),el('p',null,'Two seats · Market Street'),el('button','green',vehicle.label,()=>{
-        open(false);screen='home';vehicle.run();render()
-      }),controls)
-    }
     }
   }
   function renderCall(){
@@ -229,7 +262,9 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,ena
   let queue = Promise.resolve();
   function update(){
     if(!isOpen())return;
-    clock.textContent=new Date().toTimeString().slice(0,5);
+    const time = new Date().toTimeString().slice(0, 5);
+    if (clock.textContent !== time) clock.textContent = time;
+    if (homeClock.textContent !== time) homeClock.textContent = time;
     if(timerLabel&&call?.since){
       const seconds=Math.floor((Date.now()-call.since)/1000);
       timerLabel.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')

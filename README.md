@@ -120,6 +120,18 @@ Run `node scripts/phone-test.mjs` to check call acceptance, message isolation an
 
 ## City scooter
 
-On a clear stretch of street, open Phone (P) → Garage → Spawn scooter. Spawning puts you in the driver's seat. Use W/S to accelerate, brake or reverse and A/D to steer. H sounds the horn. A nearby player can press E while stopped to ride on the back. E lets the passenger step off or the driver return the scooter to the garage. Scooters disappear when the driver disconnects.
+On a clear stretch of street, open Phone (P) → Garage → Spawn scooter. Spawning puts you in the driver's seat. Use W/S to accelerate, brake or reverse and A/D to steer. H sounds the horn. Press E to get off and leave the scooter parked. Nearby players can press E to drive an unlocked parked scooter or ride on the back when it is stopped. The owner can lock or unlock it in the Garage. Select Spawn new scooter to replace your previous one. Scooters disappear when their owner disconnects.
 
 Run `node scripts/scooter-test.mjs` for the seat, horn and disconnect checks.
+
+### Restart the Vercel-connected city on a Mac
+
+From the repository, run `./scripts/start-hosted-city.sh`. It uses the existing
+`~/.local/share/vangapalagalam/city.env` configuration, starts the local city,
+opens a Cloudflare quick tunnel, and publishes the new tunnel address to the
+existing Vercel production project. It requires Node, installed npm dependencies,
+Cloudflared, and an authenticated Vercel CLI session.
+
+Keep the terminal and Mac awake while players are online. After a shutdown,
+run the same command again. The frontend remains on Vercel when the Mac is off,
+but multiplayer needs the local server. Stop the script with Control-C.

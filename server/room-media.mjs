@@ -48,7 +48,10 @@ export async function mediaRequest(req,res,residents){
  const path=req.url;
  if(path==='/room-media'&&req.method==='POST'){
   const resident=[...residents.values()].find(r=>r.uploadKey===req.headers['x-upload-key']);
-  const room=resident?.p.space,type=(req.headers['content-type']||'').split(';')[0];
+  const space=resident?.p.space;
+  const room=space==='street'&&resident.p.admin?'club':space;
+  const type=(req.headers['content-type']||'').split(';')[0];
+  if(room==='club'&&!resident.p.admin){res.writeHead(403).end();return}
   const valid=room==='club'?/^audio\/(mpeg|mp4|ogg|wav|x-wav|webm|aac|flac|x-m4a)$/:/^video\/(mp4|ogg|webm|quicktime)$/;
   const size=Number(req.headers['content-length']);
   if(!rooms.has(room)||!valid.test(type)){res.writeHead(403).end();return}
