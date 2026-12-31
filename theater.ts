@@ -1,4 +1,5 @@
-import {gameUrl} from './game-origin';
+import {gameOrigin,gameUrl} from './game-origin';
+import {theaterWatchlist} from './theater-watchlist';
 import {cinemaScreen} from './theatre.js';
 import {RoomMedia} from './room-media';
 import * as T from 'three';
@@ -24,7 +25,13 @@ export class Theater{
  private world=new T.Scene();
  private frame=document.createElement('iframe');
  private movie=document.createElement('video');
- private movieUrl=window.LINDEN?'public/movies/operation-mole.mp4':gameUrl('/movies/operation-mole.mp4');
+ private defaultMovieUrl=window.LINDEN?'public/movies/operation-mole.mp4':gameOrigin?'':'/movies/operation-mole.mp4';
+ private movieUrl=this.defaultMovieUrl;
+ private watchlist=theaterWatchlist(id=>this.playVideo(id));
+ private playVideo(id:string){
+  if(this.shared.state)this.shared.select('yt:'+id);
+  else{this.id=id;this.load()}
+ }
  private pickedUrl='';
  private yt:any;
  private ytReady=false;
@@ -49,7 +56,6 @@ export class Theater{
  private id='';
  private focused=false;
  private viewingCamera=new T.PerspectiveCamera(50,1,.1,200);
- private videoLink=document.createElement('a');
  private view=document.createElement('button');
  get watching(){return this.focused}
  private setFocus(on:boolean){
@@ -66,9 +72,6 @@ export class Theater{
   this.frame.allow='autoplay; fullscreen; encrypted-media; picture-in-picture';this.frame.allowFullscreen=true;
   this.frame.referrerPolicy='strict-origin-when-cross-origin';
   const panel=document.createElement('div');panel.className='cinema-panel';
-  this.videoLink.href='https://www.youtube.com/watch?v=QjJFaio-_z0';
-  this.videoLink.target='_blank';this.videoLink.rel='noopener noreferrer';
-  this.videoLink.textContent='Watch this video on YouTube ↗';
   this.movie.addEventListener('loadedmetadata',()=>{
    // The bundled widescreen film is tagged as 16:9 despite its 1280×536 frames.
    this.movie.toggleAttribute('data-wide',this.movie.currentSrc.endsWith('/movies/operation-mole.mp4'));
@@ -83,7 +86,7 @@ export class Theater{
   this.movie.onloadstart=()=>{this.playbackStatus.textContent='';this.resume.hidden=true};
   this.movie.controls=true;this.movie.playsInline=true;this.movie.width=960;this.movie.height=420;
   this.movie.hidden=true;
-  panel.append(this.videoLink,this.frame,this.movie);
+  panel.append(this.frame,this.movie);
   const screen=new CSS3DObject(panel);screen.position.copy(this.screenOpening.position);screen.scale.setScalar(cinemaScreen.width/960);
   this.world.add(screen);
   this.selection.hidden=true;this.selection.className='theater-controls';
@@ -103,18 +106,19 @@ export class Theater{
   };
   this.selection.append(pick,picker,this.resume,this.playbackStatus);shared.mount(this.selection);
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&this.focused)this.setFocus(false)});
-  document.getElementById('gameui')!.append(this.selection);
+  document.getElementById('gameui')!.append(this.selection,this.watchlist);
   input.oninput=()=>input.setCustomValidity('');
   this.selection.onsubmit=e=>{
    e.preventDefault();const id=videoId(input.value.trim());
    if(!id){input.setCustomValidity('Enter a YouTube video link.');input.reportValidity();return}
-   if(shared.state)shared.select('yt:'+id);else{this.id=id;this.load()}input.blur()
+   this.playVideo(id);input.blur()
   }
  }
  private load(){
   this.resetShared();
   const useMovie=!!this.movieUrl&&!this.id;
-  this.frame.hidden=!this.id;this.videoLink.hidden=!!this.id||useMovie;this.movie.hidden=!useMovie;
+  this.frame.hidden=!this.id;this.movie.hidden=!useMovie;
+  this.watchlist.hidden=!!this.id||useMovie;
   if(useMovie){
    this.frame.removeAttribute('src');
    if(this.movie.getAttribute('src')!==this.movieUrl)this.movie.src=this.movieUrl!;
@@ -150,19 +154,24 @@ export class Theater{
    this.resetShared();this.sharedSource=state.source;
    this.movie.controls=false;this.movie.loop=true;
    const youtube=state.source.startsWith('yt:');
-   this.movie.hidden=youtube;this.frame.hidden=!youtube;this.videoLink.hidden=true;
+   this.watchlist.hidden=state.source!=='default'||!!this.defaultMovieUrl;
+   if(!this.watchlist.hidden){
+    this.movie.pause();this.movie.hidden=true;this.frame.hidden=true;
+    this.frame.removeAttribute('src');this.shared.timeline(0,0);return;
+   }
+   this.movie.hidden=youtube;this.frame.hidden=!youtube;
    if(youtube){
     this.movie.pause();
     this.loadYoutube(state.source.slice(3),true)
    }else{
-    this.frame.removeAttribute('src');this.movie.src=state.source==='default'?this.movieUrl:gameUrl(state.source)
+    this.frame.removeAttribute('src');this.movie.src=state.source==='default'?this.defaultMovieUrl:gameUrl(state.source)
    }
    this.alignTimer=window.setInterval(()=>this.align(),800)
   }
   this.align()
  }
  private align(){
-  const state=this.shared.state;if(!state||this.selection.hidden)return;
+  const state=this.shared.state;if(!state||this.selection.hidden||!this.watchlist.hidden)return;
   const youtube=state.source.startsWith('yt:');
   if(youtube&&!this.ytReady)return;
   const duration=youtube?this.yt.getDuration():this.movie.duration;
