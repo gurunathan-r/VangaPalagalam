@@ -3,6 +3,7 @@ const API='https://www.youtube.com/iframe_api';
 
 export class ConcertYouTube{
  private player:any=null;
+ private panel:HTMLElement;
  private host:HTMLDivElement;
  private ready=false;
  private stateCode=-1;
@@ -13,10 +14,18 @@ export class ConcertYouTube{
  private loading=false;
  private poll=0;
  constructor(private onFail:()=>void){
-  this.host=document.createElement('div');
-  this.host.setAttribute('aria-hidden','true');
-  Object.assign(this.host.style,{position:'fixed',left:'-10000px',top:'0',width:'320px',height:'180px',opacity:'0',pointerEvents:'none'});
-  document.body.append(this.host);
+  this.panel=document.createElement('section');
+  this.panel.className='concert-video';this.panel.hidden=true;
+  this.panel.setAttribute('aria-label','Concert YouTube player');
+  const bar=document.createElement('div');bar.className='concert-video-bar';
+  const title=document.createElement('strong');title.textContent='Violet Live';
+  const link=document.createElement('a');
+  link.href='https://www.youtube.com/watch?v='+VIDEO_ID;
+  link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open on YouTube ↗';
+  bar.append(title,link);
+  this.host=document.createElement('div');this.host.className='concert-video-frame';
+  this.panel.append(bar,this.host);
+  (document.getElementById('gameui')??document.body).append(this.panel);
   const retry=()=>{if(this.wantPlay&&this.ready&&this.stateCode!==1)this.resume()};
   window.addEventListener('pointerdown',retry,true);
   window.addEventListener('keydown',retry,true);
@@ -37,6 +46,7 @@ export class ConcertYouTube{
   this.applyVolume()
  }
  setPlaying(play:boolean){
+  this.panel.hidden=!play;
   if(play){
    const changed=!this.wantPlay;
    this.wantPlay=true;
@@ -78,15 +88,18 @@ export class ConcertYouTube{
  private create(YT:any){
   clearInterval(this.poll);
   const playerVars:Record<string,string|number>={
-   controls:0,disablekb:1,playsinline:1,loop:1,playlist:VIDEO_ID,rel:0,modestbranding:1
+   playsinline:1,loop:1,playlist:VIDEO_ID,rel:0,modestbranding:1
   };
   if(location.protocol.startsWith('http'))playerVars.origin=location.origin;
   this.player=new YT.Player(this.host,{
    videoId:VIDEO_ID,
+   width:320,height:180,
    playerVars,
    events:{
     onReady:()=>{
      this.ready=true;this.loading=false;
+     const iframe=this.player.getIframe?.();
+     if(iframe)Object.assign(iframe.style,{display:'block',width:'100%',height:'auto',aspectRatio:'16/9',border:'0'});
      this.sentVolume=-1;this.applyVolume();
      if(this.muted)this.player.mute();else this.player.unMute();
      if(this.wantPlay)this.resume()

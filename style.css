@@ -27,6 +27,12 @@ body{background:#f0dabb;color:#213d39}header{top:18px;left:18px;border-radius:4p
 .player-name{color:white;background:#213731df;padding:2px 8px;border-radius:7px;white-space:nowrap}
 #hud{flex-wrap:wrap;max-width:95vw}
 .game-canvas{position:relative;z-index:1}
+.concert-video{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:4;width:min(340px,34vw);background:#121117;color:#fff7e0;border:1px solid #4e3d32;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px #0006}
+.concert-video[hidden]{display:none}
+.concert-video-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;font:600 12px system-ui;background:#1d1a22}
+.concert-video-bar a{color:#ffd480;text-decoration:none}
+.concert-video-frame,.concert-video iframe{display:block;width:100%;aspect-ratio:16/9;background:#000;border:0}
+@media(max-width:700px){.concert-video{width:min(220px,50vw)}}
 .theater-projection{position:fixed;inset:0;pointer-events:none;z-index:0}
 .theater-projection iframe{border:0;pointer-events:auto;background:#121117}
 .theater-controls{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:5px;max-width:82vw;padding:4px;background:#201e26;border-radius:8px}
