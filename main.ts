@@ -918,7 +918,8 @@ renderer.setAnimationLoop((now:number)=>{
   const clock=clubMedia.clock(),newYear=newYearAt(clock);
   if(Math.floor(clock)!==displayedSecond){displayedSecond=Math.floor(clock);concert.setCountdown(countdownText(newYear))}
   const scheduled=show.autoFireworks&&!manual;
-  fireworks(scheduled&&show.stage?clock-concertEpoch/1000:0,scheduled?newYear.finaleAge:null);
+  const switchedAt=scheduled&&show.stage?clubMedia.state?.switchedAt??0:0;
+  fireworks(scheduled&&show.stage?clock-concertEpoch/1000:0,scheduled?newYear.finaleAge:null,switchedAt,clock-switchedAt/1000);
   concert.update(lightTime,lightPulse,!playing||location.protocol==='file:'?null:radio.mix.bins,flash);
   performer.update(dt,concert.beatPhase(),radio.playing)
  }

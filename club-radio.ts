@@ -1,10 +1,11 @@
-import {gameOrigin} from './game-origin';
+import {gameOrigin,gameUrl} from './game-origin';
 import {ConcertAudio} from './concert-audio';
+import {ConcertYouTube} from './concert-youtube';
 import envelope from './concert-envelope.txt?raw';
 import {RoomMedia} from './room-media';
 // Wall-clock playback lets visitors join the rotation already in progress.
 type Track={title:string,url:string,seconds:number};
-const defaultTrackUrl='https://drive.usercontent.google.com/download?id=1F-wnJspMkYHFngcu55RtyCHsFLP-ojtw&export=download&confirm=t';
+const defaultTrackUrl=window.LINDEN?'public/music/visual-uday-mashup-2026.mp3':'/music/visual-uday-mashup-2026.mp3';
 const bundled=import.meta.glob('./club-music/*.{mp3,ogg,m4a,wav}',{eager:true,query:'?url&inline',import:'default'}) as Record<string,string>;
 function readTrack(title:string,url:string):Promise<Track|null>{
  return new Promise(resolve=>{
@@ -14,22 +15,39 @@ function readTrack(title:string,url:string):Promise<Track|null>{
  })
 }
 export class ClubRadio{
- private tracks:Track[]=[{
+ private tracks:Track[]=gameOrigin?[]:[{
   title:'1 Hour Non Stop Mashup 2026 · Visual Uday',
   url:defaultTrackUrl,
   seconds:5084.112
  }];
  private soloTracks:Track[]=[];
  private player=new Audio();
+ private yt=new ConcertYouTube(()=>{this.ytFailed=true;this.sync(true)});
+ private ytActive=false;
+ private ytFailed=false;
  readonly mix:ConcertAudio;
- get playing(){return !this.player.paused&&!this.player.ended}
- get playhead(){return this.player.currentTime}
+ get playing(){return this.ytActive?this.yt.playing:!this.player.paused&&!this.player.ended}
+ get playhead(){return this.ytActive?this.yt.playhead:this.player.currentTime}
  updateConcert(x:number,z:number,yaw:number,dt:number){
-   this.mix.update(x,z,yaw,dt,this.current===defaultTrackUrl)
+  if(this.ytActive){
+   this.mix.update(x,z,yaw,dt,false);
+   const time=this.yt.playhead,bins=this.mix.bins;
+   if(this.yt.playing){
+    const beat=Math.pow(Math.max(0,Math.cos(time*Math.PI*4)),5);
+    this.mix.pulse=Math.max(.02,beat*.85);
+    for(let i=0;i<bins.length;i++)bins[i]=Math.round(255*Math.exp(-i/85)*beat*(.7+.3*Math.sin(time*2.1+i*.37)))
+   }else{
+    this.mix.pulse=0;bins.fill(0)
+   }
+   const distance=Math.min(...this.stacks.map(s=>Math.hypot(x-s.x,z-s.z)));
+   this.yt.setVolume(.6/(1+Math.pow(distance/23,1.85)));
+   return
+  }
+  this.mix.update(x,z,yaw,dt,this.current===defaultTrackUrl)
  }
  private beatEnvelope=Uint8Array.from(atob(envelope),c=>c.charCodeAt(0));
  readonly fireworkBeat=(secondsAgo:number)=>{
-   if(this.current!==defaultTrackUrl)return null;
+  if(this.ytActive||this.current!==defaultTrackUrl)return null;
   if(this.player.paused||this.player.readyState<2)return 0;
   // Pick the clearest bass onset in the short window after the shell reaches the skyline.
   const samples=this.beatEnvelope,first=Math.round((this.playhead-secondsAgo)*20);
@@ -45,7 +63,7 @@ export class ClubRadio{
  private muted=localStorage.getItem('vp-club-mute')==='on';
  private current='';
  private timer=0;
- constructor(readonly shared:RoomMedia,stacks:{x:number,z:number}[]){
+ constructor(readonly shared:RoomMedia,private stacks:{x:number,z:number}[]){
   if(gameOrigin&&location.protocol!=='file:')this.player.crossOrigin='anonymous';
   this.mix=new ConcertAudio(this.player,stacks);
   if(location.protocol==='file:')this.mix.setEnvelope(this.beatEnvelope);
@@ -93,15 +111,35 @@ export class ClubRadio{
   this.sync(true)
  }
  private sync(force:boolean){
-  if(!this.active||!(this.venue==='club'?this.clubOn:this.stageOn)){this.player.pause();return}
+  if(!this.active||!(this.venue==='club'?this.clubOn:this.stageOn)){
+   this.player.pause();
+   this.ytActive=false;this.yt.setPlaying(false);
+   return
+  }
   this.player.muted=this.muted;
   const state=this.shared.state;
   const status=document.getElementById('track')!;
+  const concertDefault=this.venue==='street'&&!this.ytFailed&&(!state||state.source==='default'||state.source.endsWith('/city-soundtrack'));
+  if(concertDefault){
+   if(!this.ytActive){this.ytActive=true;this.player.pause()}
+   this.yt.setMuted(this.muted);
+   this.yt.setPlaying(!state||state.playing!==false);
+   return
+  }
+  if(this.ytActive){this.ytActive=false;this.yt.setPlaying(false)}
   const tracks=state?this.tracks:[...this.tracks,...this.soloTracks];
-  if(!tracks.length){status.textContent='Choose songs for your club rotation.';return}
-  let offset=(state?this.shared.position():Date.now()/1000)%tracks.reduce((sum,t)=>sum+t.seconds,0);
-  const track=state&&state.source!=='default'?{url:gameUrl(state.source),title:state.title}:tracks.find(t=>{if(offset<t.seconds)return true;offset-=t.seconds;return false})!;
-  if(state&&state.source!=='default')offset=this.shared.position()%(this.current===track.url&&this.player.duration>0?this.player.duration:Infinity);
+  const sharedTrack=state&&state.source!=='default'?{url:gameUrl(state.source),title:state.title}:null;
+  if(!sharedTrack&&!tracks.length){
+   this.player.pause();
+   if(this.current){this.player.removeAttribute('src');this.player.load();this.current=''}
+   if(state)this.shared.timeline(0,0);
+   status.textContent='Choose an audio file to start playback.';
+   return
+  }
+  let offset=sharedTrack
+   ?this.shared.position()%(this.current===sharedTrack.url&&this.player.duration>0?this.player.duration:Infinity)
+   :(state?this.shared.position():Date.now()/1000)%tracks.reduce((sum,t)=>sum+t.seconds,0);
+  const track=sharedTrack??tracks.find(t=>{if(offset<t.seconds)return true;offset-=t.seconds;return false})!;
   if(state)this.shared.timeline(this.current===track.url?this.player.duration:0,offset);
   this.player.loop=!!state&&state.source!=='default'||tracks.length===1;
   if(this.current===track.url&&!force&&(!state||Math.abs(this.player.currentTime-offset)<1))return;

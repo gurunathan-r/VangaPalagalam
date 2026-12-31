@@ -1,4 +1,4 @@
-import {createReadStream,createWriteStream,mkdtempSync,rmSync} from 'node:fs';
+import {createReadStream,createWriteStream,mkdtempSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -8,7 +8,17 @@ const directory=mkdtempSync(join(tmpdir(),'city-media-'));
 process.once('exit',()=>rmSync(directory,{recursive:true,force:true}));
 const files=new Map(),limit=256*1024*1024;
 let reserved=0;
+const soundtrackPath=process.env.CITY_SOUNDTRACK_MP3;
+const soundtrackUrl='/room-media/city-soundtrack';
+const soundtrack=soundtrackPath?{
+ room:'club',path:soundtrackPath,size:statSync(soundtrackPath).size,type:'audio/mpeg',
+ title:'New Year City Mix',ready:true
+}:null;
 const rooms=new Map(['club','theater'].map(room=>[room,{room,source:'default',title:'',position:0,playing:true,at:Date.now(),version:0}]));
+if(soundtrack)Object.assign(rooms.get('club'),{source:soundtrackUrl,title:soundtrack.title});
+function mediaFile(source){
+ return source===soundtrackUrl?soundtrack:files.get(source)
+}
 function snapshot(state){
  const serverTime=Date.now();
  return {...state,serverTime,position:state.position+(state.playing?(serverTime-state.at)/1000:0)}
@@ -21,10 +31,12 @@ export function changeMedia(room,data,residents,send){
  const state=rooms.get(room);
  if(!state||data?.room!==room)return;
  if(data.action==='select'){
-  const source=data.source;if(typeof source!=='string')return;
-  const file=files.get(source);
+  let source=data.source;if(typeof source!=='string')return;
+  if(source==='default'&&room==='club'&&soundtrack)source=soundtrackUrl;
+  const file=mediaFile(source);
   if(source!=='default'&&!(file?.room===room&&file.ready)&&!(room==='theater'&&/^yt:[\w-]{11}$/.test(source)))return;
-  Object.assign(state,{source,title:file?.title||'',position:0,playing:true,version:state.version+1})
+  const switchedAt=room==='club'&&source!==state.source?Date.now():state.switchedAt;
+  Object.assign(state,{source,title:file?.title||'',position:0,playing:true,version:state.version+1,switchedAt})
  }else{
   if(data.version!==state.version||!Number.isFinite(data.position)||data.position<0||data.position>1e10||typeof data.playing!=='boolean')return;
   Object.assign(state,{position:data.position,playing:data.playing})
@@ -52,7 +64,7 @@ export async function mediaRequest(req,res,residents){
   catch{files.delete(url);reserved-=size;rmSync(file.path,{force:true});res.destroy()}
   return
  }
- const file=files.get(path);
+ const file=mediaFile(path);
  if(!file?.ready||!['GET','HEAD'].includes(req.method)){res.writeHead(404).end();return}
  let start=0,end=file.size-1,status=200;
  if(req.headers.range){

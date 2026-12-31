@@ -1,5 +1,5 @@
 import {gameUrl} from './game-origin';
-export type Playback={room:string,source:string,title:string,position:number,playing:boolean,version:number,serverTime?:number};
+export type Playback={room:string,source:string,title:string,position:number,playing:boolean,version:number,serverTime?:number,switchedAt?:number};
 export class RoomMedia{
  state:Playback|null=null;
  private received=0;

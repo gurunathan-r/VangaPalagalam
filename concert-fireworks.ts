@@ -13,8 +13,20 @@ export function concertFireworks(stage:T.Group,onBurst:()=>void,beatOffset:(seco
   onBurst:()=>{if(audible)onBurst()}
  });
  stage.add(show.group);show.group.visible=false;
- return (elapsed:number,newYearAge:number|null=null)=>{
+ let lastSwitch=0;
+ return (elapsed:number,newYearAge:number|null=null,trackSwitch=0,switchAge=Infinity)=>{
   const celebrating=newYearAge!==null&&newYearAge>=0&&newYearAge<finaleSeconds;
+  const switching=!celebrating&&trackSwitch>0&&switchAge>=0&&switchAge<6;
+  if(switching){
+   const target=Math.floor(switchAge*fps)+1;
+   if(cycle!==-2||lastSwitch!==trackSwitch||target<frame){
+    show.reset();show.group.visible=true;seed=trackSwitch>>>0;show.finale();
+    lastSwitch=trackSwitch;cycle=-2;holiday=false;frame=0
+   }
+   audible=target-frame<=4;
+   while(frame<target){history=switchAge-frame/fps;show.update(1/fps);frame++}
+   return
+  }
   const next=celebrating?0:Math.floor(elapsed/interval);
   const phase=celebrating?newYearAge!:elapsed-next*interval;
   if(!celebrating&&(next<1||phase>=duration)){
