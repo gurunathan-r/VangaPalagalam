@@ -79,11 +79,17 @@ function localStorage(sqlitePath){
   CREATE INDEX IF NOT EXISTS confessionCommentsPost ON confessionComments(post,id);
  `);
  for(const name of ['category','color'])if(!db.prepare('PRAGMA table_info(confessions)').all().some(column=>column.name===name))db.exec('ALTER TABLE confessions ADD COLUMN '+name+' TEXT');
- const page=db.prepare('SELECT id,text,createdAt,category,color FROM confessions ORDER BY createdAt DESC,id LIMIT ?');
+ db.function('cityVoterId',(identity,id)=>voterId(identity,id));
+ const page=db.prepare(`SELECT c.id,c.text,c.createdAt,c.category,c.color,
+  (SELECT COUNT(*) FROM confessionVotes v WHERE v.post=c.id AND v.value=1) AS up,
+  (SELECT COUNT(*) FROM confessionVotes v WHERE v.post=c.id AND v.value=-1) AS down,
+  (SELECT COUNT(*) FROM confessionComments cm WHERE cm.post=c.id) AS comments,
+  (SELECT COUNT(*) FROM confessionReports rp WHERE rp.post=c.id) AS reports,
+  COALESCE((SELECT v.value FROM confessionVotes v WHERE v.post=c.id AND v.voter=cityVoterId(?,c.id)),0) AS vote
+  FROM confessions c ORDER BY c.createdAt DESC,c.id LIMIT ?`);
  const find=db.prepare('SELECT id FROM confessions WHERE id=?');
  const add=db.prepare('INSERT INTO confessions(id,text,createdAt,category,color) VALUES(?,?,?,?,?)');
  const report=db.prepare('INSERT OR IGNORE INTO confessionReports VALUES(?,?)');
- const reports=db.prepare('SELECT COUNT(*) AS reports FROM confessionReports WHERE post=?');
  const remove=db.prepare('DELETE FROM confessions WHERE id=?');
  const vote=db.prepare('SELECT value FROM confessionVotes WHERE post=? AND voter=?');
  const upsert=db.prepare('INSERT OR REPLACE INTO confessionVotes VALUES(?,?,?)');
@@ -93,7 +99,7 @@ function localStorage(sqlitePath){
  const entries=db.prepare('SELECT text,createdAt FROM confessionComments WHERE post=? ORDER BY id DESC LIMIT ?');
  const comment=db.prepare('INSERT INTO confessionComments(post,text,createdAt) VALUES(?,?,?)');
  return {
-  list:(identity,admin)=>page.all(pageSize).map(post=>pack(post.id,{...post,...tally.get(post.id),...count.get(post.id),...(admin?reports.get(post.id):{})},vote.get(post.id,voterId(identity,post.id))?.value,admin)),
+  list:(identity,admin)=>page.all(identity,pageSize).map(post=>pack(post.id,post,post.vote,admin)),
   report(id,identity){if(!find.get(id))return false;report.run(id,voterId(identity,id));return true},
   add:(...args)=>add.run(...args),
   remove:id=>remove.run(id),

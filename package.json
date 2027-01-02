@@ -6,7 +6,10 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "start": "node server/city.mjs",
-    "start:https": "node server/city.mjs --https"
+    "start:https": "node server/city.mjs --https",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/accounts-test.mjs && node scripts/phone-test.mjs && node scripts/scooter-test.mjs && node scripts/rail-test.mjs && node scripts/ludo-test.mjs",
+    "test:assets": "node scripts/rail-assets.mjs"
   },
   "dependencies": {
     "firebase-admin": "^14.7.0",

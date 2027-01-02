@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {railService} from '../server/rail/service.mjs';
-import {games,platform,timetable,benches,inCar} from '../server/rail/route.mjs';
+import {games,platform,timetable,benches,inCar} from '../shared/rail/route.mjs';
 let now=2000;
 const residents=new Map();
 const players=Array.from({length:10},(_,i)=>{

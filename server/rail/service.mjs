@@ -1,5 +1,5 @@
-import {ludoAreas,createLudo} from './ludo.mjs';
-import {games,platform,canBoard,nearGame,timetable,benches,doors,inCar} from './route.mjs';
+import {ludoAreas,createLudo} from '../../shared/rail/ludo.mjs';
+import {games,platform,canBoard,nearGame,timetable,benches,doors,inCar} from '../../shared/rail/route.mjs';
 import {createImposterGame,PHASE_SECONDS} from './imposterRules.js';
 import {randomInt} from 'node:crypto';
 const random=()=>randomInt(2**32)/2**32;

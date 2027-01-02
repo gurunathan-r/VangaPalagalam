@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {railFloor,railBlocked,trainBody,insideTrain} from '../server/rail/geometry.mjs';
-import {canBoard,timetable,exterior,portal,tunnelLength,cycle} from '../server/rail/route.mjs';
+import {railFloor,railBlocked,trainBody,insideTrain} from '../shared/rail/geometry.mjs';
+import {canBoard,timetable,exterior,portal,tunnelLength,cycle} from '../shared/rail/route.mjs';
 import {readFileSync} from 'node:fs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {ludoView} from '../rail/ludo.ts';
-import {createImposterAnimator} from '../rail/imposterAnimator.js';
-import {trainModel} from '../rail/station.js';
+import {ludoView} from '../src/rail/ludo.ts';
+import {createImposterAnimator} from '../src/rail/imposterAnimator.js';
+import {trainModel} from '../src/rail/station.js';
 import * as T from 'three';
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async()=>({width:1,height:1});
