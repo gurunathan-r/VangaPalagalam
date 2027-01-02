@@ -145,6 +145,7 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       document.body.append(reconnectOverlay);
     }
     reconnectOverlay.hidden = false;
+    reconnectOverlay.style.display = 'flex';
     reconnectText!.textContent = message;
     if (actionLabel && onAction) {
       reconnectBtn!.hidden = false;
@@ -156,7 +157,10 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
   }
 
   function hideReconnectOverlay(): void {
-    if (reconnectOverlay) reconnectOverlay.hidden = true;
+    if (reconnectOverlay) {
+      reconnectOverlay.hidden = true;
+      reconnectOverlay.style.display = 'none';
+    }
   }
 
   function openLoginAgain(): void {
@@ -619,7 +623,7 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
             for (const side of [1, -1]) {
               const x = p.x + side * Math.cos(a);
               const z = p.z - side * Math.sin(a);
-              if (!blocked(x, z, state.space) && !deps.rail.trainBlocked(x, z)) {
+              if (!blocked(x, z, state.space, undefined, deps.avatar.userData.floorY) && !deps.rail.trainBlocked(x, z)) {
                 p.x = x;
                 p.z = z;
                 break;

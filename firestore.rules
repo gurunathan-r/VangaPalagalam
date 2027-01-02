@@ -4,5 +4,8 @@ service cloud.firestore {
     match /cityResidents/{resident} {
       allow read, write: if false;
     }
+    match /cityHomes/{home} {
+      allow read, write: if false;
+    }
   }
 }

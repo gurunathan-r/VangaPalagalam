@@ -1,5 +1,4 @@
 import {randomUUID} from 'node:crypto';
-import {writeFileSync,renameSync} from 'node:fs';
 import {streetHalfWidth,northernLimit,southernLimit} from '../../shared/concert-site.mjs';
 import {joinMedia,changeMedia} from '../room-media.mjs';
 import {actions,clean,send,sendRaw,spaces} from '../safe.mjs';
@@ -12,7 +11,7 @@ const PAINTBALL_BLOCKED=new Set(['enter','rail','arena-queue','arena-swing','act
 const DRIVER_BLOCKED=new Set(['rail','enter','arena-queue','arena-swing','hug-request','hug-answer','action','equip','swing','fall','basketball']);
 const TRANSIT_BLOCKED=new Set(['enter','arena-queue','hug-request','hug-answer']);
 
-export function createHandlers({config,homes,residents,users,confessions,show,playtime,stock,phone,fleet,rail,paintball,arena,hugs,kct,admin}){
+export function createHandlers({homes,residents,users,confessions,show,playtime,stock,phone,fleet,rail,paintball,arena,hugs,kct,admin}){
  const {changeStock,handlers:stockHandlers}=stock;
  const canEquip=(conn,item)=>item==='coffee'?conn.inventory.coffees>0:
   item==='compa'?conn.inventory.bottles>0:['hand','bat','popcorn'].includes(item);
@@ -70,15 +69,17 @@ export function createHandlers({config,homes,residents,users,confessions,show,pl
     for(const other of residents.values())if(other.p.space==='street'&&other.p.id!==id)sendRaw(other.socket,raw);
    }
   },
-  claim(conn){
+  async claim(conn){
    const {id,p,socket,identity}=conn;
    if(['amber','ivy'].includes(p.space)){
     if(!homes[identity]){
-     homes[identity]={id:'home:'+randomUUID(),building:p.space};
-     try{writeFileSync(config.homesDbPath+'.tmp',JSON.stringify(homes));renameSync(config.homesDbPath+'.tmp',config.homesDbPath)}
-     catch{delete homes[identity];send(socket,'notice','Could not save the apartment.');return}
+     const candidate={id:'home:'+randomUUID(),building:p.space};
+     try{homes[identity]=await users.homes.set(identity,candidate)}
+     catch(error){console.error('Could not save apartment:',error.code??error.message);send(socket,'notice','Could not save the apartment.');return}
     }
-    residents.get(id).building=homes[identity].building;send(socket,'home',homes[identity]);
+    const resident=residents.get(id);
+    if(resident)resident.building=homes[identity].building;
+    send(socket,'home',homes[identity]);
    }
   },
   enter(conn,data){

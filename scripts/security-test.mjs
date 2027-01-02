@@ -73,6 +73,19 @@ import {arena} from '../server/game/arena.mjs';
   const pending=Array.from({length:4},()=>store.login({nick:'LongPwUser',password:'12345678'}));
   await assert.rejects(()=>store.login({nick:'LongPwUser',password:'12345678'}),err=>err.code==='city/auth-busy');
   await Promise.all(pending);
+
+  // Account roles & DB-backed apartment homes
+  assert.equal(store.role('LongPwUser'),'player');
+  const savedHome=store.homes.set('id-1',{id:'home:abc',building:'amber'});
+  assert.deepEqual(savedHome,{id:'home:abc',building:'amber'});
+  const ignoredOverwrite=store.homes.set('id-1',{id:'home:xyz',building:'ivy'});
+  assert.deepEqual(ignoredOverwrite,{id:'home:abc',building:'amber'});
+  const reopened=accounts(dbPath);
+  assert.deepEqual(reopened.homes.all(),{'id-1':{id:'home:abc',building:'amber'}});
+  process.env.ADMIN_PASSWORD=randomUUID();
+  const withAdmin=accounts(dbPath);
+  assert.equal(withAdmin.role('4k4za'),'admin');
+  delete process.env.ADMIN_PASSWORD;
  }finally{rmSync(dir,{recursive:true,force:true})}
 }
 

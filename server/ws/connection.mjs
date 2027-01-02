@@ -124,11 +124,11 @@ export function connections({server,config,residents,homes,users,show,playtime,s
    }
   }));
 
-  function admitSession(name,identity,options={}){
+  function admitSession(name,identity,role,options={}){
    clearTimeout(authTimeout);
    conn.identity=identity;
    conn.resumeToken=randomUUID();
-   p.nick=name;p.admin=name==='4k4za';
+   p.nick=name;p.admin=role==='admin';
    if(options.restored){
     Object.assign(p,{
      space:options.restored.space,
@@ -178,7 +178,7 @@ export function connections({server,config,residents,homes,users,show,playtime,s
     if([...residents.values()].some(r=>r.p.nick===saved.nick)){
      return send(socket,'denied','Session is active elsewhere. Sign in again.');
     }
-    admitSession(saved.nick,saved.identity,{restored:saved});
+    admitSession(saved.nick,saved.identity,saved.admin?'admin':'player',{restored:saved});
     return;
    }
 
@@ -194,12 +194,13 @@ export function connections({server,config,residents,homes,users,show,playtime,s
      return send(socket,'denied','Too many sign-in attempts. Wait a few minutes and try again.');
     }
     conn.pending=true;conn.retry=now+1500;
-    let name;
+    let name,role='player';
     try{
      name=await users.login(data??{});
      if(name){
       await stock.stockWrites.get(name);
       conn.inventory=await users.stock.get(name);
+      role=await users.role(name);
      }
     }catch(error){
      console.error('Could not sign in:',error.code??error.message);
@@ -240,12 +241,17 @@ export function connections({server,config,residents,homes,users,show,playtime,s
     if(residents.size>=config.maxPlayers){
      send(socket,'denied','The city is full right now. Try again shortly.');return
     }
-    admitSession(name,identity);
+    admitSession(name,identity,role);
     return
    }
    if(!conn.identity)return;
    await handlers.handle(conn,type,data,now);
   }));
  });
- return sockets
+ function cleanup(){
+  for(const entry of suspended.values())clearTimeout(entry.timer);
+  suspended.clear();
+  for(const client of sockets.clients)client.close(1001,'Server restarting');
+ }
+ return Object.assign(sockets,{cleanup})
 }

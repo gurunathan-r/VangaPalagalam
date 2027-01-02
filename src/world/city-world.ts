@@ -335,7 +335,7 @@ function batch(parent:T.Group){
   const geometries=group.map(o=>{o.updateMatrix();return o.geometry.applyMatrix4(o.matrix)});
   const geo=mergeGeometries(geometries);if(!geo)continue;
   const combined=new T.Mesh(geo,group[0].material);combined.castShadow=group[0].castShadow;combined.receiveShadow=true;combined.userData.slab=true;
-  group.forEach((m,i)=>{parent.remove(m);m.geometry.dispose();if(i)m.material.dispose()});parent.add(combined)
+  group.forEach((m,i)=>{parent.remove(m);m.geometry.dispose();if(i&&!Array.isArray(m.material))m.material.dispose()});parent.add(combined)
  }
 }
 function disposeInterior(){

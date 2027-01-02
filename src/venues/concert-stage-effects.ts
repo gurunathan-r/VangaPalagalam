@@ -96,7 +96,7 @@ export function concertStageEffects(stage:T.Group,height:number){
    lastPaperAt=paperAt;
    if(clock-paperAt/1000<paperLifetime)addBlast(paperAt,reduced);
   }
-  blasts=blasts.filter(blast=>clock-blast.at/1000<paperLifetime);
+  if(blasts.length)blasts=blasts.filter(blast=>clock-blast.at/1000<paperLifetime);
   let count=0;
   if(visible)for(const blast of blasts)for(const p of blast.particles){
    const t=clock-blast.at/1000-p.delay;

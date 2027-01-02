@@ -38,8 +38,14 @@ function loadHomes(path){
  return {}
 }
 
-const homes=loadHomes(config.homesDbPath);
 const users=config.firebaseProjectId?await firebaseAccounts():accounts(config.homesDbPath+'.sqlite');
+const homes=await users.homes.all();
+for(const [identity,home] of Object.entries(loadHomes(config.homesDbPath))){
+ if(!homes[identity]&&typeof home?.id==='string'&&typeof home?.building==='string'){
+  try{homes[identity]=await users.homes.set(identity,home)}
+  catch(error){console.error('Could not migrate apartment:',identity,error.message)}
+ }
+}
 const confessions=confessionBoard(config.homesDbPath+'.sqlite',!!config.firebaseProjectId);
 const show={...defaults};
 const residents=new Map();
@@ -59,12 +65,12 @@ const hugGame=hugs({residents});
 const kctGame=kct({residents});
 const adminGame=admin({residents,homes,show,paintball,fleet,arena:arenaGame,hugs:hugGame,rail});
 const handlers=createHandlers({
- config,homes,residents,users,confessions,show,playtime:play,stock:inventory,
+ homes,residents,users,confessions,show,playtime:play,stock:inventory,
  phone,fleet,rail,paintball,arena:arenaGame,hugs:hugGame,kct:kctGame,admin:adminGame
 });
 const handler=createHttpHandler({residents,config});
 const server=config.secure?createHttpsServer(lanTls(),handler):createServer(handler);
-connections({server,config,residents,homes,users,show,playtime:play,stock:inventory,kct:kctGame,handlers,fleet,phone,rail,paintball,arena:arenaGame,hugs:hugGame,lifecycle});
+const ws=connections({server,config,residents,homes,users,show,playtime:play,stock:inventory,kct:kctGame,handlers,fleet,phone,rail,paintball,arena:arenaGame,hugs:hugGame,lifecycle});
 startTicks({residents,paintball,rail,arena:arenaGame,fleet,phone});
 
 let exiting=false;
@@ -74,6 +80,7 @@ async function shutdown(){
  lifecycle.shuttingDown=true;
  const timeout=setTimeout(()=>process.exit(1),8000);
  try{
+  ws.cleanup();
   server.close();
   await Promise.all([play.flush(),...inventory.stockWrites.values()]);
  }catch(error){console.error('Could not save state:',error)}
@@ -87,6 +94,7 @@ async function fatal(error){
  lifecycle.shuttingDown=true;
  const timeout=setTimeout(()=>process.exit(1),8000);
  try{
+  ws.cleanup();
   server.close();
   await Promise.all([play.flush(),...inventory.stockWrites.values()]);
  }catch{}

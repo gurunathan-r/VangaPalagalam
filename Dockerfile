@@ -1,7 +1,6 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /game
 COPY package*.json ./
-COPY vendor ./vendor
 RUN npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev

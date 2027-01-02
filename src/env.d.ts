@@ -8,6 +8,3 @@ interface Window {
     files: Record<string, string>;
   };
 }
-
-declare module 'three';
-declare module 'three/addons/*';

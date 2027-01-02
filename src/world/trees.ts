@@ -54,7 +54,9 @@ function bake(root:T.Group){
   for(let i=0;i<count;i++)node.material.color.toArray(colors,i*3);
   part.setAttribute('color',new T.BufferAttribute(colors,3));parts.push(part)
  });
- return mergeGeometries(parts)!
+ const merged=mergeGeometries(parts)!;
+ for(const part of parts)part.dispose();
+ return merged
 }
 
 export async function addTrees(city:T.Group,load:(file:string)=>Promise<T.Group>,props:Footprint[],clearings:Footprint[]){

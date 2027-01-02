@@ -91,9 +91,12 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   model.traverse(o=>{if(o instanceof T.SpotLight)lamps.push(o);if(o instanceof T.Mesh){
    const tune=(material:T.Material)=>{
     const m=material.clone();
-    if('roughness' in m)m.roughness=Math.max(m.roughness,.62);
-    if('metalness' in m)m.metalness=Math.min(m.metalness,.12);
-    if('emissive' in m){m.emissive.set(0,0,0);m.emissiveIntensity=0}
+    if(m instanceof T.MeshStandardMaterial){
+     m.roughness=Math.max(m.roughness,.62);
+     m.metalness=Math.min(m.metalness,.12);
+     m.emissive.set(0,0,0);
+     m.emissiveIntensity=0;
+    }
     materials.push(m);
     return m
    };
