@@ -2,7 +2,19 @@ import {createReadStream,createWriteStream,mkdtempSync,rmSync,statSync} from 'no
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+
+function byteLimiter(maxBytes){
+ let seen=0;
+ return new Transform({
+  transform(chunk,_enc,callback){
+   seen+=chunk.length;
+   if(seen>maxBytes)callback(new Error('Upload exceeded declared limit'));
+   else callback(null,chunk);
+  }
+ });
+}
 
 const directory=mkdtempSync(join(tmpdir(),'city-media-'));
 process.once('exit',()=>rmSync(directory,{recursive:true,force:true}));
@@ -45,10 +57,14 @@ export function changeMedia(room,data,residents,send){
  for(const {socket,p} of residents.values())if(p.space===room||(room==='club'&&p.space==='street'))send(socket,'media',snapshot(state))
 }
 export async function mediaRequest(req,res,residents){
- const path=req.url;
+ let path;
+ try{path=new URL(req.url,'http://game').pathname}catch{res.writeHead(400).end();return}
  if(path==='/room-media'&&req.method==='POST'){
-  const resident=[...residents.values()].find(r=>r.uploadKey===req.headers['x-upload-key']);
-  const space=resident?.p.space;
+  const uploadKey=req.headers['x-upload-key'];
+  if(typeof uploadKey!=='string'||!uploadKey){res.writeHead(401).end();return}
+  const resident=[...residents.values()].find(r=>r.uploadKey===uploadKey);
+  if(!resident){res.writeHead(403).end();return}
+  const space=resident.p.space;
   const room=space==='street'&&resident.p.admin?'club':space;
   const type=(req.headers['content-type']||'').split(';')[0];
   if(room==='club'&&!resident.p.admin){res.writeHead(403).end();return}
@@ -63,8 +79,8 @@ export async function mediaRequest(req,res,residents){
   let title;try{title=decodeURIComponent(req.headers['x-media-title']||'Shared file').slice(0,160)}catch{res.writeHead(400).end();return}
   const file={room,size,type,title,path:join(directory,id),at:Date.now(),ready:false};
   reserved+=size;files.set(url,file);
-  try{await pipeline(req,createWriteStream(file.path));file.ready=true;res.end(url)}
-  catch{files.delete(url);reserved-=size;rmSync(file.path,{force:true});res.destroy()}
+  try{await pipeline(req,byteLimiter(size),createWriteStream(file.path));file.ready=true;res.end(url)}
+  catch{files.delete(url);reserved-=size;rmSync(file.path,{force:true});if(!res.headersSent)res.writeHead(413).end();else res.destroy()}
   return
  }
  const file=mediaFile(path);

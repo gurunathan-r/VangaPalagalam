@@ -159,11 +159,11 @@ jobs:
       - run: npm test
       - run: npm run build
 Order of work
-[ ] Fix 1: VPS, domain, healthcheck, uptime monitor
-[ ] Fix 2: error wrappers and process handlers
-[ ] Fix 3: reconnect with session resume
-[ ] Fix 4: TURN and peer cap
-[ ] Fix 6: upload, login and admin-role fixes
-[ ] Fix 5: asset compression and lazy loading
-[ ] Fix 8: src/, types, LICENSE, CI
-[ ] Fix 7: scaling work, only when player counts demand it
+[ ] Fix 1: VPS, domain, uptime monitor (compose.yaml healthcheck done)
+[x] Fix 2: error wrappers, process handlers, ICE_SERVERS startup check, homes DB migration
+[x] Fix 3: reconnect with session resume & initWorld retry
+[ ] Fix 4: TURN/coturn deployment (peer cap, perfect negotiation, getUserMedia handling done)
+[x] Fix 6: upload limiter/key guard, login lockout, password min 8 on register, account role, stall checks (persistent bans & strict Origin rejection optional)
+[ ] Fix 5: asset compression, lazy loading, quality toggle (context loss & non-blocking fullscreen done)
+[ ] Fix 8: root LICENSE (src/, tsconfig, @types/three, protocol.d.ts, npm ws, npm test, CI done)
+[ ] Fix 7: scaling work, only when player counts demand it (player cap, pre-serialized & dirty-checked broadcasts done)

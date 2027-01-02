@@ -1,1 +1,0 @@
-{"name":"kct-campus-server","private":true,"type":"module","scripts":{"start":"node server.mjs","ban":"node ban.mjs"},"dependencies":{"colyseus":"~0.15.0","@colyseus/ws-transport":"~0.15.0","colyseus.js":"~0.15.0","express":"^4.21.2","esbuild":"^0.25.0"}}

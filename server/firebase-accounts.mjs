@@ -27,11 +27,17 @@ export async function firebaseAccounts(){
  const apiKey=process.env.FIREBASE_WEB_API_KEY;
  if(!apiKey)throw new Error('Set FIREBASE_WEB_API_KEY.');
  const {auth,profiles}=connectFirebase();
+ const db=profiles.firestore;
+ const homesCol=db.collection('cityHomes');
  const ref=name=>profiles.doc(accountId(name));
  const ensureProfile=async user=>{
   const doc=profiles.doc(user.uid);
-  try{await doc.create({name:user.displayName,ms:0,...emptyStock})}
-  catch(error){if(error.code!==6)throw error}
+  const role=user.uid===accountId(adminName)?'admin':'player';
+  try{await doc.create({name:user.displayName,ms:0,role,...emptyStock})}
+  catch(error){
+   if(error.code!==6)throw error;
+   if(role==='admin')await doc.update({role:'admin'}).catch(()=>{});
+  }
  };
  const password=process.env.ADMIN_PASSWORD;
  if(password){
@@ -54,7 +60,8 @@ export async function firebaseAccounts(){
  });
  return {
   async login({nick,password,register}={}){
-   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<6||password.length>128)return;
+   const minLength=register===true?8:6;
+   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<minLength||password.length>128)return;
    if(busy>=4)throw Object.assign(new Error('Sign-in is busy'),{code:'city/auth-busy'});
    const uid=accountId(nick),email=accountEmail(nick);
    if(register===true&&nick.toLowerCase()===adminName)return;
@@ -91,10 +98,36 @@ export async function firebaseAccounts(){
     return user.displayName;
    }finally{busy--}
   },
+  async role(name){
+   const snapshot=await ref(name).get();
+   if(!snapshot.exists)return 'player';
+   const role=snapshot.get('role');
+   return role==='admin'?'admin':'player';
+  },
+  homes:{
+   async all(){
+    const snapshot=await homesCol.get();
+    const result={};
+    for(const doc of snapshot.docs){
+     const {id,building}=doc.data();
+     if(typeof id==='string'&&typeof building==='string')result[doc.id]={id,building};
+    }
+    return result
+   },
+   async set(identity,home){
+    const doc=homesCol.doc(identity);
+    try{await doc.create({id:home.id,building:home.building});return home}
+    catch(error){
+     if(error.code!==6)throw error;
+     const existing=(await doc.get()).data();
+     return existing?{id:existing.id,building:existing.building}:home
+    }
+   }
+  },
   save:{run:(ms,name)=>ref(name).update({ms:FieldValue.increment(ms)})},
   board:{async all(limit=100){
-   const snapshot=await profiles.orderBy('ms','desc').limit(limit+2).get();
-   return snapshot.docs.filter(doc=>doc.id!==accountId(adminName)&&doc.id!==accountId('test1')).slice(0,limit)
+   const snapshot=await profiles.orderBy('ms','desc').limit(limit+5).get();
+   return snapshot.docs.filter(doc=>doc.get('role')!=='admin'&&doc.id!==accountId(adminName)&&doc.id!==accountId('test1')).slice(0,limit)
     .map(doc=>{const {name,ms}=doc.data();return {name,ms}});
   }},
   stock:{async get(name){return stockFrom((await ref(name).get()).data())}},

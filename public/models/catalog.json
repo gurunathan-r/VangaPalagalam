@@ -4,18 +4,6 @@
     "buildingtypej": "/models/city/building-type-j.glb",
     "buildingtypee": "/models/city/building-type-e.glb",
     "buildingtypec": "/models/city/building-type-c.glb",
-    "treelarge": "/models/city/tree-large.glb",
-    "treesmall": "/models/city/tree-small.glb",
-    "pathstoneslong": "/models/city/path-stones-long.glb",
-    "planter": "/models/city/planter.glb",
-    "fencelow": "/models/city/fence-low.glb"
-  },
-  "kit": {
-    "wallwindowsquare": "/models/kit/wall-window-square.glb",
-    "doorrotatesquared": "/models/kit/door-rotate-square-d.glb",
-    "floor": "/models/kit/floor.glb",
-    "stairscentershort": "/models/kit/stairs-center-short.glb",
-    "column": "/models/kit/column.glb",
-    "wallhalf": "/models/kit/wall-half.glb"
+    "planter": "/models/city/planter.glb"
   }
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createLudo,finish,ludoAreas,square} from '../server/rail/ludo.mjs';
+import {createLudo,finish,ludoAreas,square} from '../shared/rail/ludo.mjs';
 import {railService} from '../server/rail/service.mjs';
 import {WORD_PAIRS} from '../server/rail/imposterRules.js';
 
