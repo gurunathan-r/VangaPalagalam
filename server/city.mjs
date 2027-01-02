@@ -73,8 +73,10 @@ async function shutdown(){
  exiting=true;
  lifecycle.shuttingDown=true;
  const timeout=setTimeout(()=>process.exit(1),8000);
- try{await Promise.all([play.flush(),...inventory.stockWrites.values()])}
- catch(error){console.error('Could not save state:',error)}
+ try{
+  server.close();
+  await Promise.all([play.flush(),...inventory.stockWrites.values()]);
+ }catch(error){console.error('Could not save state:',error)}
  clearTimeout(timeout);
  process.exit(play.pendingPlaytime.size?1:0);
 }
@@ -84,12 +86,14 @@ async function fatal(error){
  exiting=true;
  lifecycle.shuttingDown=true;
  const timeout=setTimeout(()=>process.exit(1),8000);
- try{await Promise.all([play.flush(),...inventory.stockWrites.values()])}
- catch{}
+ try{
+  server.close();
+  await Promise.all([play.flush(),...inventory.stockWrites.values()]);
+ }catch{}
  clearTimeout(timeout);
  process.exit(1);
 }
-process.on('unhandledRejection',error=>{void fatal(error)});
+process.on('unhandledRejection',error=>{console.error('Unhandled rejection:',error)});
 process.on('uncaughtException',error=>{void fatal(error)});
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{void shutdown()});
 

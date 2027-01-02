@@ -6,16 +6,18 @@ import {shortestAngle} from '../utils/math';
 type Rider={id:string,scooter?:string,driver?:string,passenger?:string,x:number,z:number,yaw:number,kph:number,lean?:number,wheel?:number,drift?:boolean};
 type Vehicle={owner:string,driver:string|null,locked:boolean,x:number,z:number,yaw:number};
 type Clip={source:AudioBufferSourceNode,gain:GainNode};
-type Bike={model:T.Group,mixer:T.AnimationMixer,steering?:T.Group,engine?:Clip,start?:Clip,horn?:Clip};
-export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:number,z:number)=>boolean,enabled:()=>boolean){
+type Bike={model:T.Group,mixer:T.AnimationMixer,materials:T.Material[],lastEngineLevel:number,lastPlaybackRate:number,steering?:T.Group,engine?:Clip,start?:Clip,horn?:Clip};
+export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:number,z:number,floorY?:number)=>boolean,enabled:()=>boolean){
  const bikes=new Map<string,Bike>(),skids=scooterSkids(city);
  let audioContext:AudioContext|undefined;
  const context=()=>audioContext;
  const hud=document.createElement('div');hud.id='speedo';hud.hidden=true;
- hud.innerHTML='<small>CITY SCOOTER</small><div><b>0</b> km/h</div><meter min="0" max="54"></meter><button>Horn · H</button>';
+ const hornLabel=()=>document.body.classList.contains('touch-controls')?'Horn':'Horn · H';
+ hud.innerHTML='<small>CITY SCOOTER</small><div><b>0</b> km/h</div><meter min="0" max="54"></meter><button></button>';
  document.body.append(hud);
  const title=hud.querySelector('small')!;
  const speed=hud.querySelector('b')!,meter=hud.querySelector('meter')!,horn=hud.querySelector('button')!;
+ horn.textContent=hornLabel();
  const asset=new GLTFLoader().loadAsync('/scooter/scooter.glb').catch(()=>null);
  let riders:Rider[]=[],vehicles:Vehicle[]=[],me='',driver='',velocity=0,heading=0,travelHeading=0,wheel=0,drifting=false;
  const bikeId=(r:Rider)=>r.scooter??r.id;
@@ -72,7 +74,11 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
  }
  function remove(id:string){
   const bike=bikes.get(id);if(!bike)return;
-  bike.model.removeFromParent();bike.mixer.stopAllAction();
+  bike.model.removeFromParent();
+  bike.mixer.stopAllAction();
+  bike.mixer.uncacheRoot(bike.model);
+  for(const material of bike.materials)material.dispose();
+  bike.materials.length=0;
   for(const clip of [bike.engine,bike.start,bike.horn])stop(clip);
   bikes.delete(id);skids.forget(id)
  }
@@ -80,6 +86,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   const glb=await asset;
   if(!glb||bikes.has(id)||!hasBike(id))return;
   const model=glb.scene.clone(true),mixer=new T.AnimationMixer(model);
+  const materials:T.Material[]=[];
   const lamps:T.SpotLight[]=[];
   model.traverse(o=>{if(o instanceof T.SpotLight)lamps.push(o);if(o instanceof T.Mesh){
    const tune=(material:T.Material)=>{
@@ -87,6 +94,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
     if('roughness' in m)m.roughness=Math.max(m.roughness,.62);
     if('metalness' in m)m.metalness=Math.min(m.metalness,.12);
     if('emissive' in m){m.emissive.set(0,0,0);m.emissiveIntensity=0}
+    materials.push(m);
     return m
    };
    o.material=Array.isArray(o.material)?o.material.map(tune):tune(o.material);
@@ -104,7 +112,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    steering=new T.Group();steering.position.copy(front.position);
    front.parent.add(steering);front.position.set(0,0,0);steering.add(front)
   }
-  const bike:Bike={model,mixer,steering};
+  const bike:Bike={model,mixer,materials,lastEngineLevel:-1,lastPlaybackRate:-1,steering};
   bikes.set(id,bike);city.add(model);
   if(riders.some(r=>r.driver===r.id&&bikeId(r)===id))void oneShot(id,bike,'start',.7)
  }
@@ -129,18 +137,20 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   const changed=driver!==next;
   if(changed){driver=next;velocity=0;heading=travelHeading=local?.yaw??0;wheel=0;drifting=false}
   hud.hidden=!driver;horn.hidden=!driving();
+  horn.textContent=hornLabel();
   reconcile();
   return changed
  }
- function clear(x:number,z:number,a:number){
+ function clear(x:number,z:number,a:number,floorY?:number){
   for(const offset of [-.65,-.2,.3,.8,1.07]){
-   if(blocked(x+offset*Math.sin(a),z+offset*Math.cos(a)))return false
+   if(blocked(x+offset*Math.sin(a),z+offset*Math.cos(a),floorY))return false
   }
   return true
  }
  function drive(dt:number,gas:number,steer:number,handbrake:boolean,actor:T.Group){
   if(!driving())return 0;
   const p=actor.position;
+  const floorY:number|undefined=actor.userData.floorY;
   wheel=T.MathUtils.damp(wheel,-steer*.5,14,dt);
   const target=handbrake?0:gas>0?15:gas<0?-3:0;
   const rate=handbrake?(!steer?13:6):gas===0?5:velocity*gas<0?15:7;
@@ -152,7 +162,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    return 0
   }
   let turn=wheel*dt*(drifting?5.8:3.7)*Math.min(1,Math.abs(velocity)/2)*Math.sign(velocity);
-  if(!clear(p.x,p.z,heading+turn))turn=0;
+  if(!clear(p.x,p.z,heading+turn,floorY))turn=0;
   const nextHeading=heading+turn;
   const grip=drifting?2.8:18;
   const slip=shortestAngle(nextHeading-travelHeading);
@@ -161,7 +171,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   const steps=Math.ceil(Math.abs(velocity)*dt/.16);
   for(let i=0;i<steps;i++){
    const step=velocity*dt/steps,x=p.x+step*Math.sin(nextTravel),z=p.z+step*Math.cos(nextTravel);
-   if(!clear(x,z,nextHeading)){velocity=0;drifting=false;break}
+   if(!clear(x,z,nextHeading,floorY)){velocity=0;drifting=false;break}
    p.x=x;p.z=z
   }
   if(p.x!==startX||p.z!==startZ){heading=nextHeading;travelHeading=nextTravel}
@@ -170,7 +180,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
   actor.userData.scooterLean=T.MathUtils.clamp(wheel*.84*(Math.abs(velocity)/5),-.42,.42);
   return turn
  }
- function update(dt:number,actor:(id:string)=>T.Group|undefined,floor:(x:number,z:number)=>number){
+ function update(dt:number,actor:(id:string)=>T.Group|undefined,floor:(x:number,z:number,previous?:number)=>number){
   skids.update(dt);
   for(const v of vehicles){
    if(v.driver)continue;
@@ -180,13 +190,15 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    if(b.steering)b.steering.rotation.y=0;
    skids.forget(v.owner);
    for(const clip of [b.engine,b.start,b.horn])stop(clip);
-   b.engine=b.start=b.horn=undefined
+   b.engine=b.start=b.horn=undefined;
+   b.lastEngineLevel=-1;b.lastPlaybackRate=-1
   }
   for(const r of riders){
    if(!r.driver||r.driver!==r.id)continue;
    const g=actor(r.id);if(!g)continue;
    const kph=r.id===me?Math.abs(velocity)*3.6:r.kph;
    const a=g.rotation.y,{x,z}=g.position;
+   const prevFloor:number|undefined=g.userData.floorY;
    if(r.passenger){
     const rear=actor(r.passenger);
     if(rear){rear.position.set(x-.45*Math.sin(a),g.position.y+.025,z-.45*Math.cos(a));rear.rotation.y=a}
@@ -199,12 +211,12 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    }
    if(r.id===me)r.lean=g.userData.scooterLean||0;
    const id=bikeId(r),b=bikes.get(id);if(!b)continue;
-   b.model.position.set(x+.2*Math.sin(a),floor(x,z),z+.2*Math.cos(a));b.model.rotation.y=a;
+   b.model.position.set(x+.2*Math.sin(a),floor(x,z,prevFloor),z+.2*Math.cos(a));b.model.rotation.y=a;
    if(b.steering)b.steering.rotation.y=r.id===me?wheel:r.wheel??0;
    const skid=r.id===me?drifting:!!r.drift;
    b.mixer.update(skid?0:dt*(r.id===me?velocity:kph/3.6)/1.48);
    const rearX=x-.35*Math.sin(a),rearZ=z-.35*Math.cos(a);
-   skids.track(id,rearX,floor(rearX,rearZ),rearZ,skid);
+   skids.track(id,rearX,floor(rearX,rearZ,prevFloor),rearZ,skid);
    const volume=enabled()?attenuation(id):0;
    if(b.start)b.start.gain.gain.value=volume*.7;
    if(b.horn)b.horn.gain.gain.value=volume*.75;
@@ -212,8 +224,15 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    const ctx=context();
    if(ctx){
     if(b.engine){
-     b.engine.gain.gain.setTargetAtTime(engineLevel,ctx.currentTime,.06);
-     b.engine.source.playbackRate.value=.7+.55*Math.min(1,kph/54);
+     if(Math.abs(engineLevel-b.lastEngineLevel)>=.002){
+      b.lastEngineLevel=engineLevel;
+      b.engine.gain.gain.setTargetAtTime(engineLevel,ctx.currentTime,.06);
+     }
+     const rate=.7+.55*Math.min(1,kph/54);
+     if(Math.abs(rate-b.lastPlaybackRate)>=.005){
+      b.lastPlaybackRate=rate;
+      b.engine.source.playbackRate.value=rate;
+     }
     }else if(engineLevel>.004)void startEngine(id,b,ctx);
    }
   }
@@ -230,7 +249,7 @@ export function garage(city:T.Group,send:Function,toast:Function,blocked:(x:numb
    return {label:owned?'Spawn new scooter':'Spawn scooter',lock,async run(){
     if(!available)return toast('Stand outside on a clear street first.');
     const {x,z}=actor.position;
-    if(!clear(x,z,yaw+Math.PI))return toast('Move to an open stretch of road.');
+    if(!clear(x,z,yaw+Math.PI,actor.userData.floorY))return toast('Move to an open stretch of road.');
     preload();
     if(!await asset)return toast('Scooter model unavailable.');
     send('scooter',{action:'spawn',yaw:yaw+Math.PI})

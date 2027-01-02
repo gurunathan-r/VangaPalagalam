@@ -37,6 +37,7 @@ export function createInventoryController(state: AppState, deps: InventoryDeps) 
 
   const cinemaEat = document.createElement('button');
   cinemaEat.type = 'button';
+  cinemaEat.id = 'cinema-eat';
   cinemaEat.onclick = (e) => {
     e.preventDefault();
     useItem();
@@ -50,44 +51,63 @@ export function createInventoryController(state: AppState, deps: InventoryDeps) 
   }
 
   function showItem(g: T.Group, item: Item): void {
+    if (!g.userData.joints) return;
+    const space = g.userData.space ?? state.space;
     g.userData.holdingCoffee = item === 'coffee';
     g.userData.holdingCompa = item === 'compa';
     g.userData.joints.grip.visible =
-      item === 'bat' && (state.space === 'street' || state.space === 'arena');
+      item === 'bat' && (space === 'street' || space === 'arena');
     g.userData.joints.popcorn.visible = item === 'popcorn';
   }
 
   function refreshInventory(): void {
+    const stock = marketStock();
+    const { bottles, sips, coffees: cups, coffeeSips } = stock;
+    if (state.held === 'coffee' && !cups) {
+      state.held = 'hand';
+      send('equip', 'hand');
+    }
     showItem(avatar, state.held);
     avatar.userData.joints.popcorn.children
       .slice(2)
       .forEach((kernel: T.Object3D, i: number) => (kernel.visible = i < state.bites));
-    const { bottles, sips } = marketStock();
-    const cups = marketStock().coffees;
     const touch = document.body.classList.contains('touch-controls');
     slots[4].hidden = !cups;
     slots[4].textContent = (touch ? '' : '5 ') + 'Coffee · ' + cups;
+    slots[4].title = cups
+      ? 'Equip coffee (' + cups + ' left)'
+      : 'Order coffee from Mira at Juniper Café';
     slots[3].textContent = (touch ? '' : '4 ') + 'Compa · ' + bottles;
-    cinemaEat.hidden = state.held !== 'popcorn' && state.held !== 'compa';
+    slots[3].title = bottles
+      ? 'Equip Compa (' + bottles + ' left)'
+      : 'Buy Compa at Market Square';
+    cinemaEat.hidden =
+      state.held !== 'popcorn' && state.held !== 'compa' && state.held !== 'coffee';
     cinemaEat.textContent =
-      state.held === 'compa'
-        ? 'Sip Compa (' + (3 - sips) + '/3 left)'
-        : 'Eat popcorn (' + state.bites + ')';
+      state.held === 'coffee'
+        ? 'Sip coffee (' + (5 - coffeeSips) + '/5 left)'
+        : state.held === 'compa'
+          ? 'Sip Compa (' + (3 - sips) + '/3 left)'
+          : 'Eat popcorn (' + state.bites + ')';
     slots[2].textContent =
       (touch ? '' : '3 ') + 'Popcorn' + (state.bites ? ' · ' + state.bites : '');
+    slots[2].title = state.bites
+      ? 'Equip popcorn (' + state.bites + ' left)'
+      : 'Pick up popcorn at the theater counter';
     for (const slot of slots) {
       const item = slot.dataset.item;
       slot.disabled =
         scooter.active ||
         (item === 'bat' && state.space !== 'street' && state.space !== 'arena') ||
         (item === 'popcorn' && !state.bites) ||
-        (item === 'compa' && !bottles);
+        (item === 'compa' && !bottles) ||
+        (item === 'coffee' && !cups);
       slot.setAttribute('aria-pressed', String(item === state.held));
     }
     $('swing').hidden = state.held === 'hand';
     $('swing').textContent =
       state.held === 'coffee'
-        ? 'Sip coffee · ' + (5 - marketStock().coffeeSips) + '/5 left (F)'
+        ? 'Sip coffee · ' + (5 - coffeeSips) + '/5 left (F)'
         : state.held === 'compa'
           ? 'Sip Compa · ' + (3 - sips) + '/3 left (F)'
           : state.held === 'popcorn'
@@ -95,11 +115,13 @@ export function createInventoryController(state: AppState, deps: InventoryDeps) 
             : 'Swing bat (Click / F)';
     if (touch) {
       $('swing').textContent =
-        state.held === 'coffee' || state.held === 'compa'
-          ? 'Sip'
-          : state.held === 'popcorn'
-            ? 'Eat'
-            : 'Swing';
+        state.held === 'coffee'
+          ? 'Sip · ' + (5 - coffeeSips) + '/5'
+          : state.held === 'compa'
+            ? 'Sip · ' + (3 - sips) + '/3'
+            : state.held === 'popcorn'
+              ? 'Eat · ' + state.bites
+              : 'Swing';
     }
   }
 

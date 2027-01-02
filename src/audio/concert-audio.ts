@@ -9,7 +9,9 @@ export class ConcertAudio{
  private muted=false;
  private beats=concertOnsets();
  cue:ConcertCue|null=null;
- private stacks:{filter:BiquadFilterNode,gain:GainNode,pan:StereoPannerNode,x:number,z:number}[]=[];
+ private stacks:{filter:BiquadFilterNode,gain:GainNode,pan:StereoPannerNode,x:number,z:number,lastFreq:number,lastGain:number,lastPan:number}[]=[];
+ private lastMaster=-1;
+ private lastIndoor=-1;
  readonly bins=new Uint8Array(512);
  private spectrum=new Uint8Array(1024);
  private bassFloor=0;
@@ -42,23 +44,37 @@ export class ConcertAudio{
     const filter=ctx.createBiquadFilter(),gain=ctx.createGain(),pan=ctx.createStereoPanner();
     filter.type='lowpass';filter.Q.value=.65;gain.gain.value=0;
     analyser.connect(filter).connect(gain).connect(pan).connect(this.master);
-    this.stacks.push({filter,gain,pan,x,z})
+    this.stacks.push({filter,gain,pan,x,z,lastFreq:-1,lastGain:-1,lastPan:-2})
    }
   }
   void this.context.resume().catch(()=>{})
  }
  setMuted(muted:boolean){
   this.muted=muted;
-  if(this.master)this.master.gain.setTargetAtTime(muted?0:1,this.context!.currentTime,.025);
-  else this.player.muted=muted;
+  const target=muted?0:1;
+  if(this.master){
+   if(Math.abs(target-this.lastMaster)>=.002){
+    this.lastMaster=target;
+    this.master.gain.setTargetAtTime(target,this.context!.currentTime,.025);
+   }
+  }else this.player.muted=muted;
  }
  resetCues(){this.beats.reset();this.cue=null}
  setSpace(space:string){
   this.resetCues();
   this.outside=space==='street';
-  if(this.indoor)this.indoor.gain.setTargetAtTime(space==='club'?1:0,this.context!.currentTime,.04);
+  const indoorTarget=space==='club'?1:0;
+  if(this.indoor&&Math.abs(indoorTarget-this.lastIndoor)>=.002){
+   this.lastIndoor=indoorTarget;
+   this.indoor.gain.setTargetAtTime(indoorTarget,this.context!.currentTime,.04);
+  }
   if(!this.outside){
-   for(const {gain} of this.stacks)gain.gain.setTargetAtTime(0,this.context!.currentTime,.04);
+   for(const stack of this.stacks){
+    if(Math.abs(stack.lastGain)>=.002){
+     stack.lastGain=0;
+     stack.gain.gain.setTargetAtTime(0,this.context!.currentTime,.04);
+    }
+   }
    this.sub?.pause();this.player.volume=.36
   }
  }
@@ -75,17 +91,25 @@ export class ConcertAudio{
    this.bassFloor+=(bass-this.bassFloor)*(1-Math.exp(-dt*2.7));
    this.pulse=Math.max(this.pulse*Math.exp(-dt*8),Math.min(1,Math.max(0,bass-this.bassFloor)*4+bass*.2));
    if(!this.outside)return;
+   const now=ctx.currentTime;
    for(const stack of this.stacks){
     const dx=stack.x-x,dz=stack.z-z,d=Math.hypot(dx,dz,2);
     const clarity=Math.max(0,Math.min(1,(46-d)/32));
-    stack.filter.frequency.setTargetAtTime(110*Math.pow(165,clarity),ctx.currentTime,.08);
-    stack.gain.gain.setTargetAtTime(.5/(1+Math.pow(d/23,1.85)),ctx.currentTime,.08);
-    stack.pan.pan.setTargetAtTime((dx*Math.cos(yaw)-dz*Math.sin(yaw))/d,ctx.currentTime,.08)
+    const freq=110*Math.pow(165,clarity);
+    const gain=.5/(1+Math.pow(d/23,1.85));
+    const pan=(dx*Math.cos(yaw)-dz*Math.sin(yaw))/d;
+    if(Math.abs(freq-stack.lastFreq)>=2){stack.lastFreq=freq;stack.filter.frequency.setTargetAtTime(freq,now,.08)}
+    if(Math.abs(gain-stack.lastGain)>=.002){stack.lastGain=gain;stack.gain.gain.setTargetAtTime(gain,now,.08)}
+    if(Math.abs(pan-stack.lastPan)>=.002){stack.lastPan=pan;stack.pan.pan.setTargetAtTime(pan,now,.08)}
    }
   }else if(this.sub){
    this.pulse=defaultTrack&&!this.player.paused?(this.envelope?.[Math.floor(this.player.currentTime*20)]??0)/255:0;
    if(!this.outside)return;
-   const d=Math.min(...this.positions.map(p=>Math.hypot(x-p.x,z-p.z)));
+   let d=Infinity;
+   for(let i=0;i<this.positions.length;i++){
+    const p=this.positions[i],dist=Math.hypot(x-p.x,z-p.z);
+    if(dist<d)d=dist
+   }
    const near=Math.max(0,Math.min(1,(46-d)/32)),volume=.36/(1+(d/23)**1.85);
    this.player.volume=volume*(defaultTrack?near:1);
    this.sub.volume=defaultTrack?volume*(1-near):0;

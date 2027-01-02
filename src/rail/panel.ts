@@ -1,15 +1,23 @@
 import {ludoColors} from './ludo';
 export function panel(send:Function){
  const root=document.createElement('section');
- root.id='rail-game';root.hidden=true;document.body.append(root);
+ root.id='rail-game';root.hidden=true;root.setAttribute('aria-label','Table game');document.body.append(root);
+ root.addEventListener('keydown',e=>e.stopPropagation());
  const title=document.createElement('strong'),clock=document.createElement('small'),info=document.createElement('p');
  const actions=document.createElement('div'),chat=document.createElement('div'),form=document.createElement('form'),input=document.createElement('input');
- input.maxLength=160;input.placeholder='Give a clue…';chat.className='clues';
+ input.maxLength=160;input.placeholder='Give a clue…';input.setAttribute('aria-label','Clue message');chat.className='clues';
  const submit=document.createElement('button');submit.textContent='Send';form.append(input,submit);
  root.append(title,clock,info,chat,form,actions);
  let current:any;
+ let prevFocus:HTMLElement|null=null;
  function act(action:string,extra={}){send('rail',{size:current.size,action,...extra})}
- form.onsubmit=e=>{e.preventDefault();if(input.value.trim())act('say',{text:input.value});input.value=''};
+ form.onsubmit=e=>{
+  e.preventDefault();
+  const text=input.value.trim();
+  if(!text)return;
+  act('say',{text});
+  input.value=''
+ };
  function button(label:string,fn:()=>void){
   const b=document.createElement('button');b.textContent=label;b.onclick=fn;actions.append(b);return b
  }
@@ -18,11 +26,18 @@ export function panel(send:Function){
   revealAt=0;root.hidden=!current;
   document.body.classList.remove('table-cut')
  }
- function close(){reveal();document.body.classList.remove('playing-rail-game');current=null;root.hidden=true;chat.replaceChildren();input.value=''}
+ function close(){
+  const restore=prevFocus;prevFocus=null;
+  reveal();document.body.classList.remove('playing-rail-game');current=null;root.hidden=true;chat.replaceChildren();input.value='';
+  if(restore?.isConnected&&!restore.closest('[hidden],[inert]'))restore.focus({preventScroll:true});
+ }
  return {close,active:()=>current,
   apply(m:any){
    if(m.seat<0){if(current?.size===m.size)close();return}
-   if(!current&&document.pointerLockElement)document.exitPointerLock();
+   if(!current){
+    prevFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    if(document.pointerLockElement)document.exitPointerLock();
+   }
    document.body.classList.add('playing-rail-game');
    if(m.ludo){
     current=m;reveal();actions.replaceChildren();form.hidden=chat.hidden=true;

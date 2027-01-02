@@ -29,5 +29,7 @@ export const config={
  backendOnly:process.env.CITY_BACKEND_ONLY==='1',
  firebaseProjectId:process.env.FIREBASE_PROJECT_ID||'',
  iceServers:parseIceServers(process.env.ICE_SERVERS),
+ maxPlayers:Math.max(1,Number(process.env.MAX_PLAYERS)||120),
+ maxPerIp:Math.max(1,Number(process.env.MAX_PER_IP)||12),
  secure:!process.argv.includes('--http')
 };

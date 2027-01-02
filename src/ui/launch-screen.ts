@@ -47,7 +47,8 @@ export function startLaunchScreen(openLogin:()=>void){
   password.autocomplete='current-password';
   back.hidden=false;
   openLogin();
-  password.focus();
+  if(username.value.trim())password.focus();
+  else username.focus();
  };
  back.onclick=()=>{
   login.close();

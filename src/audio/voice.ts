@@ -31,6 +31,8 @@ export class Voice{
  private retryAt=new Map<string,number>();
  private recoverTimers=new Map<string,Set<ReturnType<typeof setTimeout>>>();
  private blockedAudio=new Set<string>();
+ private makingOffer=new Set<string>();
+ private ignoreOffer=new Set<string>();
  private captureState:(()=>void)|undefined;
  get connectedPeers(){return [...this.peers.values()].filter(pc=>pc.connectionState==='connected'||['connected','completed'].includes(pc.iceConnectionState)).length}
  get microphoneInterrupted(){return this.stream?.getAudioTracks().every(track=>track.muted||track.readyState==='ended')??false}
@@ -85,7 +87,7 @@ export class Voice{
   timers.add(timer);
  }
  stop(){this.epoch++;this.meter?.close();this.meter=null;this.holdUntil=0;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.send('voice',false);for(const id of [...this.peers.keys()])this.drop(id);for(const id of [...this.recoverTimers.keys()])this.clearRecoverTimers(id);this.allowed.clear();this.retryAt.clear()}
- drop(id:string){this.clearRecoverTimers(id);this.peers.get(id)?.close();this.peers.delete(id);const audio=this.audio.get(id);if(audio){audio.pause();audio.srcObject=null;audio.remove()}this.audio.delete(id);this.pending.delete(id);this.blockedAudio.delete(id)}
+ drop(id:string){this.clearRecoverTimers(id);this.makingOffer.delete(id);this.ignoreOffer.delete(id);this.peers.get(id)?.close();this.peers.delete(id);const audio=this.audio.get(id);if(audio){audio.pause();audio.srcObject=null;audio.remove()}this.audio.delete(id);this.pending.delete(id);this.blockedAudio.delete(id)}
  mute(id:string){this.muted.add(id);this.drop(id)}
  peer(id:string){let pc=this.peers.get(id);if(pc)return pc;pc=new RTCPeerConnection({iceServers:this.ice});this.peers.set(id,pc);for(const track of this.stream!.getAudioTracks())pc.addTrack(track,this.stream!);
  const recover=()=>{
@@ -99,13 +101,13 @@ export class Voice{
   if(pc.connectionState==='failed')recover();
   if(pc.connectionState==='disconnected')this.scheduleRecover(id,4000,recover)
  };
- pc.onicecandidate=e=>{if(this.peers.get(id)===pc&&e.candidate)this.send('signal',{to:id,packet:{ice:e.candidate.toJSON()}})};pc.ontrack=e=>{if(this.peers.get(id)!==pc)return;const a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.srcObject=e.streams[0]??new MediaStream([e.track]);this.audio.get(id)?.remove();document.body.append(a);this.audio.set(id,a);
+ pc.onicecandidate=e=>{if(this.peers.get(id)===pc&&e.candidate)this.send('signal',{to:id,packet:{ice:e.candidate.toJSON()}})};pc.ontrack=e=>{if(this.peers.get(id)!==pc)return;const a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.srcObject=e.streams[0]??new MediaStream([e.track]);const prev=this.audio.get(id);if(prev){prev.pause();prev.srcObject=null;prev.remove()}document.body.append(a);this.audio.set(id,a);
  e.track.onended=()=>{if(this.peers.get(id)===pc){this.drop(id);this.retryAt.delete(id)}};
  e.track.onunmute=()=>{if(this.audio.get(id)===a)this.playAudio(id,a)};
  a.onpause=()=>{if(this.audio.get(id)===a)this.blockedAudio.add(id)};
  this.playAudio(id,a)};return pc}
  async update(ids:string[]){
-  this.allowed=new Set(ids.filter(id=>!this.muted.has(id)));
+  this.allowed=new Set(ids.filter(id=>!this.muted.has(id)).slice(0,8));
   for(const id of this.peers.keys())if(!this.allowed.has(id))this.drop(id);
   for(const id of this.pending.keys())if(!this.allowed.has(id))this.pending.delete(id);
   for(const id of this.retryAt.keys())if(!this.allowed.has(id))this.retryAt.delete(id);
@@ -128,10 +130,12 @@ export class Voice{
   }
  }
  private async offer(id:string,pc:RTCPeerConnection){
+  this.makingOffer.add(id);
   try{
    await pc.setLocalDescription(await pc.createOffer());
    if(this.peers.get(id)===pc)this.send('signal',{to:id,packet:{sdp:pc.localDescription}});
   }catch{if(this.peers.get(id)===pc)this.drop(id)}
+  finally{this.makingOffer.delete(id)}
  }
  async signal(id:string,packet:Signal){if(!this.stream||!this.allowed.has(id)||this.muted.has(id)||!packet)return;
  if(packet.ready){
@@ -143,22 +147,42 @@ export class Voice{
   }
   return
  }
- if(packet.sdp?.type==='offer'){
-  const queued=this.pending.get(id);
-  if(this.peers.has(id))this.drop(id);
-  if(queued)this.pending.set(id,queued);
- }else if(!this.peers.has(id)){
+ if(!this.peers.has(id)&&packet.sdp?.type!=='offer'){
   if(packet.ice&&this.allowed.has(id)){
    const queued=this.pending.get(id)??[];
-   if(queued.length<64)this.pending.set(id,[...queued,packet.ice]);
+   if(queued.length<64){queued.push(packet.ice);this.pending.set(id,queued)}
   }
   return;
  }
  const pc=this.peer(id);
- try{if(packet.sdp){await pc.setRemoteDescription(packet.sdp);if(this.peers.get(id)!==pc)return;for(const candidate of this.pending.get(id)||[]){
-  // ICE from an earlier attempt can arrive after the replacement offer.
-  await pc.addIceCandidate(candidate).catch(()=>{});
- }this.pending.delete(id);
- if(packet.sdp.type==='offer'){await pc.setLocalDescription(await pc.createAnswer());if(this.peers.get(id)===pc)this.send('signal',{to:id,packet:{sdp:pc.localDescription}})}}
- else if(packet.ice){if(pc.remoteDescription)await pc.addIceCandidate(packet.ice).catch(()=>{});else this.pending.set(id,[...(this.pending.get(id)||[]),packet.ice])}}catch{if(this.peers.get(id)===pc)this.drop(id)}}
+ try{
+  if(packet.sdp){
+   const polite=this.self<id;
+   const offerCollision=packet.sdp.type==='offer'&&(this.makingOffer.has(id)||pc.signalingState!=='stable');
+   const ignore=!polite&&offerCollision;
+   if(ignore){this.ignoreOffer.add(id);return}
+   this.ignoreOffer.delete(id);
+   if(offerCollision){
+    await pc.setLocalDescription({type:'rollback'} as RTCSessionDescriptionInit).catch(()=>{});
+   }
+   await pc.setRemoteDescription(packet.sdp);
+   if(this.peers.get(id)!==pc)return;
+   for(const candidate of this.pending.get(id)||[]){
+    // ICE from an earlier attempt can arrive after the replacement offer.
+    await pc.addIceCandidate(candidate).catch(()=>{});
+   }
+   this.pending.delete(id);
+   if(packet.sdp.type==='offer'){
+    await pc.setLocalDescription(await pc.createAnswer());
+    if(this.peers.get(id)===pc)this.send('signal',{to:id,packet:{sdp:pc.localDescription}})
+   }
+  }else if(packet.ice){
+   if(pc.remoteDescription){
+    await pc.addIceCandidate(packet.ice).catch(()=>{});
+   }else{
+    const queued=this.pending.get(id)??[];
+    if(queued.length<64){queued.push(packet.ice);this.pending.set(id,queued)}
+   }
+  }
+ }catch{if(this.peers.get(id)===pc&&!this.ignoreOffer.has(id))this.drop(id)}}
 }

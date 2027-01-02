@@ -133,7 +133,8 @@ export function townActivities(scene:T.Scene,pauseInput:()=>void,resumeInput:()=
  return {
 
   coffeeReady(){
-   if(space==='cafe')panel('Filter coffee','Cup in hand. Press F for each sip, or take it to a seat.',[['Take a sip',()=>{close();window.dispatchEvent(new Event('drink-coffee'))}],['Take my cup',close]],menu[3].line)
+   const touch=document.body.classList.contains('touch-controls');
+   if(space==='cafe')panel('Filter coffee',touch?'Cup in hand. Tap Use for each sip, or take it to a seat.':'Cup in hand. Press F for each sip, or take it to a seat.',[['Take a sip',()=>{close();window.dispatchEvent(new Event('drink-coffee'))}],['Take my cup',close]],menu[3].line)
   },
   animate(t:number,dt:number){for(const {g} of residents)if(g.visible)pose(g,'Stand',t,0,dt)},
   enter(id:string){close();if(book&&id!=='library'){book=undefined;notify('Your library book was returned.')}space=id;for(const n of residents)n.g.visible=n.room===id},

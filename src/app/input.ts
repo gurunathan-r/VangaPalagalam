@@ -128,6 +128,31 @@ export function createInputController(state: AppState, deps: InputDeps) {
     lookPointer = null;
   }
 
+  function isTypingOrModal(
+    e: KeyboardEvent,
+    opts?: { blockInteractive?: boolean }
+  ): boolean {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return true;
+    if (document.querySelector('dialog[open]')) return true;
+    if (e.target instanceof HTMLElement) {
+      if (e.target.isContentEditable) return true;
+      const selector = opts?.blockInteractive
+        ? 'input,textarea,select,[contenteditable="true"],button,summary,a'
+        : 'input,textarea,select,[contenteditable="true"]';
+      if (e.target.closest(selector)) return true;
+    }
+    return false;
+  }
+
+  function clearAllInput(): void {
+    state.keys.clear();
+    state.forward = 0;
+    state.side = 0;
+    effects.sprint(false);
+    paintball.scope(false);
+    resetTouchInput();
+  }
+
   function showTouchControls(): void {
     const active =
       touchPreference === null
@@ -138,6 +163,7 @@ export function createInputController(state: AppState, deps: InputDeps) {
     if (!active) {
       state.sprintToggled = false;
       resetTouchInput();
+      syncBoost();
     }
   }
 
@@ -161,13 +187,22 @@ export function createInputController(state: AppState, deps: InputDeps) {
     state.landscapeBlocked = blocked;
     rotateScreen.hidden = !blocked;
     if (blocked) {
-      state.keys.clear();
-      resetTouchInput();
+      clearAllInput();
       if (document.pointerLockElement) document.exitPointerLock?.();
       $('gameui').inert = true;
+      for (const el of document.querySelectorAll<HTMLElement>(
+        '#controls,.ph,#speedo,#paintball-hud,#rail-game'
+      )) {
+        el.inert = true;
+      }
       rotateScreen.focus();
     } else if (state.entered) {
       $('gameui').inert = false;
+      for (const el of document.querySelectorAll<HTMLElement>(
+        '#controls,.ph,#speedo,#paintball-hud,#rail-game'
+      )) {
+        el.inert = false;
+      }
       focusWorld();
     }
   }
@@ -177,6 +212,7 @@ export function createInputController(state: AppState, deps: InputDeps) {
   };
   const fullscreenDocument = document as Document & {
     webkitFullscreenElement?: Element;
+    webkitFullscreenEnabled?: boolean;
     webkitExitFullscreen?: () => void;
   };
   const requestFullscreen =
@@ -185,43 +221,52 @@ export function createInputController(state: AppState, deps: InputDeps) {
     document.exitFullscreen ?? fullscreenDocument.webkitExitFullscreen;
   const inFullscreen = () =>
     !!(document.fullscreenElement || fullscreenDocument.webkitFullscreenElement);
+  const canFullscreen =
+    !!requestFullscreen &&
+    !!exitFullscreen &&
+    fullscreenDocument.fullscreenEnabled !== false &&
+    fullscreenDocument.webkitFullscreenEnabled !== false;
 
   function fullscreenLabel(): void {
     fullscreenButton.textContent = inFullscreen() ? 'Exit fullscreen' : 'Fullscreen';
   }
-  fullscreenButton.hidden = !requestFullscreen || !exitFullscreen;
+  fullscreenButton.hidden = !canFullscreen;
 
-  async function changeFullscreen(open: boolean): Promise<void> {
+  async function changeFullscreen(open: boolean, userInitiated = false): Promise<void> {
+    if (!canFullscreen) return;
     try {
       if (open && !inFullscreen()) await requestFullscreen?.call(fullscreenRoot);
       if (!open && inFullscreen()) await exitFullscreen?.call(document);
     } catch {
+      if (open && userInitiated) toast('Fullscreen is not available in this browser.');
       if (!open) toast('Use your browser controls to exit fullscreen.');
     }
   }
 
   function bind(): void {
     onkeydown = (e) => {
-      if (
-        state.entered &&
-        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
-      ) {
+      if (state.entered && !isTypingOrModal(e)) {
         state.keys.add(e.code);
       }
     };
     onkeyup = (e) => state.keys.delete(e.code);
-    onblur = () => {
-      effects.sprint(false);
-      state.keys.clear();
-      state.forward = state.side = 0;
-    };
+    onblur = clearAllInput;
+    document.addEventListener('focusin', (e) => {
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest('input,textarea,select,[contenteditable="true"]'))
+      ) {
+        clearAllInput();
+      }
+    });
 
-    // Pointer-operated controls should hand keyboard movement back to the world.
+    // Only direct HUD action buttons should hand keyboard focus back to the world.
     $('gameui').addEventListener('click', (event) => {
       if (
         event.detail > 0 &&
         event.target instanceof Element &&
-        event.target.closest('button')
+        event.target.closest('#jump,#fall,#swing,#shoot,#use')
       ) {
         focusWorld();
       }
@@ -234,16 +279,7 @@ export function createInputController(state: AppState, deps: InputDeps) {
         mouseLock.hidden ||
         e.code !== 'KeyL' ||
         e.repeat ||
-        e.isComposing ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.altKey
-      ) {
-        return;
-      }
-      if (
-        e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest('input,textarea,select'))
+        isTypingOrModal(e)
       ) {
         return;
       }
@@ -262,11 +298,19 @@ export function createInputController(state: AppState, deps: InputDeps) {
     });
 
     canvas.onpointerdown = (e) => {
-      if (lookPointer !== null || (state.space === 'paintball' && e.button === 2)) return;
+      if (
+        !state.entered ||
+        lookPointer !== null ||
+        (state.space === 'paintball' && e.button === 2)
+      ) {
+        return;
+      }
       dragDistance = 0;
       if (document.pointerLockElement === canvas) return;
       focusWorld();
-      canvas.setPointerCapture(e.pointerId);
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {}
       lookPointer = e.pointerId;
       prevX = e.clientX;
       prevY = e.clientY;
@@ -274,26 +318,47 @@ export function createInputController(state: AppState, deps: InputDeps) {
     canvas.addEventListener('contextmenu', (e) => {
       if (state.space === 'paintball') e.preventDefault();
     });
-    // Mouse events also fire for a second mouse button pressed during a chord.
+    // Fire immediately when pointer-locked; outside pointer lock wait for click so drags don't shoot.
     canvas.addEventListener('mousedown', (e) => {
-      if (state.space !== 'paintball' || !state.entered || deps.isPhoneOpen()) return;
+      if (
+        state.space !== 'paintball' ||
+        !state.entered ||
+        deps.isPhoneOpen() ||
+        document.querySelector('dialog[open]')
+      ) {
+        return;
+      }
       if (e.button === 2) paintball.scope(true);
-      else if (e.button === 0) paintball.shoot(state.yaw, state.pitch);
+      else if (e.button === 0 && document.pointerLockElement === canvas) {
+        paintball.shoot(state.yaw, state.pitch);
+      }
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 2) paintball.scope(false);
     });
     window.addEventListener('blur', () => paintball.scope(false));
     canvas.addEventListener('click', (e) => {
-      if (!state.entered || e.button !== 0) return;
-      if (rail.active() || deps.isPhoneOpen()) return;
       if (
-        state.held === 'bat' &&
-        (document.pointerLockElement === canvas || dragDistance < 6)
+        !state.entered ||
+        e.button !== 0 ||
+        rail.active() ||
+        deps.isPhoneOpen() ||
+        document.querySelector('dialog[open]')
       ) {
+        return;
+      }
+      const locked = document.pointerLockElement === canvas;
+      if (state.space === 'paintball') {
+        if (!locked && dragDistance < 6) paintball.shoot(state.yaw, state.pitch);
+        if (!locked && e.pointerType === 'mouse') lockCamera();
+        return;
+      }
+      const wantsLock =
+        !locked && e.pointerType === 'mouse' && !mouseLock.hidden && state.space !== 'theater';
+      if (state.held === 'bat' && !wantsLock && (locked || dragDistance < 6)) {
         deps.onSwingBat();
       }
-      if (e.pointerType === 'mouse') lockCamera();
+      if (wantsLock) lockCamera();
     });
     canvas.onpointermove = (e) => {
       if (document.pointerLockElement === canvas || lookPointer !== e.pointerId) return;
@@ -310,7 +375,9 @@ export function createInputController(state: AppState, deps: InputDeps) {
 
     joy.onpointerdown = (e) => {
       if (movePointer !== null) return;
-      joy.setPointerCapture(e.pointerId);
+      try {
+        joy.setPointerCapture(e.pointerId);
+      } catch {}
       movePointer = e.pointerId;
       stick(e);
     };
@@ -328,7 +395,9 @@ export function createInputController(state: AppState, deps: InputDeps) {
     };
     boost.onpointerdown = (e) => {
       if (!state.driftMode || state.boostPointer !== null) return;
-      boost.setPointerCapture(e.pointerId);
+      try {
+        boost.setPointerCapture(e.pointerId);
+      } catch {}
       state.boostPointer = e.pointerId;
       syncBoost();
     };
@@ -346,9 +415,9 @@ export function createInputController(state: AppState, deps: InputDeps) {
     coarsePointer.addEventListener('change', showTouchControls);
     showTouchControls();
     syncBoost();
-    addEventListener('blur', resetTouchInput);
+    addEventListener('blur', clearAllInput);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) resetTouchInput();
+      if (document.hidden) clearAllInput();
     });
 
     mobileMenu.onclick = () =>
@@ -370,22 +439,14 @@ export function createInputController(state: AppState, deps: InputDeps) {
     updateLandscapeGate();
 
     fullscreenButton.onclick = () => {
-      void changeFullscreen(!inFullscreen());
+      void changeFullscreen(!inFullscreen(), true);
     };
     document.addEventListener('fullscreenchange', fullscreenLabel);
     document.addEventListener('webkitfullscreenchange', fullscreenLabel);
 
     // Hotkeys
     addEventListener('keydown', (e) => {
-      if (
-        !state.entered ||
-        e.repeat ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        (e.target instanceof HTMLElement &&
-          e.target.closest('input,select,textarea,[contenteditable=true]'))
-      ) {
+      if (!state.entered || e.repeat || isTypingOrModal(e)) {
         return;
       }
       const match = /^(?:Digit|Numpad)([12345])$/.exec(e.code);
@@ -399,10 +460,7 @@ export function createInputController(state: AppState, deps: InputDeps) {
       if (
         state.entered &&
         e.code === 'Space' &&
-        !(
-          e.target instanceof HTMLElement &&
-          e.target.closest('input,select,button,summary')
-        )
+        !isTypingOrModal(e, { blockInteractive: true })
       ) {
         e.preventDefault();
         if (!e.repeat && !scooter.active) deps.onJump();
@@ -411,12 +469,10 @@ export function createInputController(state: AppState, deps: InputDeps) {
 
     addEventListener('keydown', (e) => {
       if (
+        state.entered &&
         e.code === 'KeyB' &&
         !e.repeat &&
-        !(
-          e.target instanceof HTMLElement &&
-          e.target.closest('input,textarea,select')
-        )
+        !isTypingOrModal(e)
       ) {
         deps.onShootBall();
       }
@@ -427,8 +483,7 @@ export function createInputController(state: AppState, deps: InputDeps) {
         state.entered &&
         e.code === 'KeyE' &&
         !e.repeat &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLSelectElement)
+        !isTypingOrModal(e)
       ) {
         e.preventDefault();
         deps.onUseNearby();
@@ -436,20 +491,10 @@ export function createInputController(state: AppState, deps: InputDeps) {
     });
 
     addEventListener('keydown', (e) => {
-      if (
-        e.repeat ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
+      if (!state.entered || e.repeat || isTypingOrModal(e)) {
         return;
       }
-      if (
-        e.code === 'KeyG' &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !document.querySelector('dialog[open]')
-      ) {
+      if (e.code === 'KeyG') {
         deps.onThrowPapers();
       }
       if (e.code === 'KeyH' && !deps.isPhoneOpen()) scooter.honk();
@@ -465,6 +510,7 @@ export function createInputController(state: AppState, deps: InputDeps) {
     syncBoost,
     resetBoost,
     resetTouchInput,
+    clearAllInput,
     updateLandscapeGate,
     mobileDevice,
     changeFullscreen,

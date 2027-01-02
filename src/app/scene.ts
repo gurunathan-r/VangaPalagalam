@@ -73,15 +73,19 @@ export function createSceneRig(state: AppState, callbacks: SceneCallbacks) {
   const avatar = new T.Group();
   avatar.userData.localPlayer = true;
 
-  const theater = new Theater(cinemaMedia, () => {
-    avatar.rotation.y = Math.atan2(-avatar.position.x, -14.78 - avatar.position.z);
-    state.yaw = avatar.rotation.y + Math.PI;
-    state.basis = state.yaw;
-    state.pitch = 0.1;
-    state.lastInput = NaN;
-    state.keys.clear();
-    state.forward = state.side = 0;
-  });
+  const theater = new Theater(
+    cinemaMedia,
+    () => {
+      avatar.rotation.y = Math.atan2(-avatar.position.x, -14.78 - avatar.position.z);
+      state.yaw = avatar.rotation.y + Math.PI;
+      state.basis = state.yaw;
+      state.pitch = 0.1;
+      state.lastInput = NaN;
+      state.keys.clear();
+      state.forward = state.side = 0;
+    },
+    toast
+  );
 
   const effects = new Effects();
   const concertBurstSound = () => {
@@ -146,6 +150,18 @@ export function createSceneRig(state: AppState, callbacks: SceneCallbacks) {
   resize();
   addEventListener('resize', resize);
 
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    state.contextLost = true;
+    toast('Graphics context lost — restoring view…');
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    state.contextLost = false;
+    renderer.shadowMap.needsUpdate = true;
+    resize();
+    toast('Graphics restored.');
+  });
+
   const ambient = new T.HemisphereLight(0xfff6d9, 0xa2ad86, 2);
   scene.add(ambient);
   const sun = new T.DirectionalLight(0xffdfae, 2);
@@ -199,8 +215,8 @@ export function createSceneRig(state: AppState, callbacks: SceneCallbacks) {
     city,
     send,
     toast,
-    (x: number, z: number) =>
-      blocked(x, z, 'street') || rail.trainBlocked(x, z) || insideArenaPad(x, z),
+    (x: number, z: number, floorY?: number) =>
+      blocked(x, z, 'street', undefined, floorY) || rail.trainBlocked(x, z) || insideArenaPad(x, z),
     () => state.scooterSound
   );
 

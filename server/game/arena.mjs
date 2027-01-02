@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {arenaExit,insideArenaPad} from '../../shared/arena-site.mjs';
-import {send,sendRaw} from '../safe.mjs';
+import {safe,send,sendRaw} from '../safe.mjs';
 
 export function arena({residents}){
  let round=null,deadline=0;
@@ -12,8 +12,9 @@ export function arena({residents}){
   if(!deadline||now<deadline||waiting.length<2){
    const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
    const status=round?'Match in progress · waiting for next round':seconds?`Starting in ${seconds}s · ${waiting.length} queued`:deadline?'Ready · waiting for an opponent':'Start arena countdown';
+   const waitingSet=new Set(waiting);
    for(const resident of residents.values()){
-    const next=waiting.includes(resident)?status:'';
+    const next=waitingSet.has(resident)?status:'';
     if(!next)resident.arenaRequested=false;
     if(next!==resident.queueStatus){
      resident.queueStatus=next;
@@ -61,7 +62,7 @@ export function arena({residents}){
   const {id,p,socket}=conn;
   if(p.space!=='street')return;
   // The interaction can arrive before the first periodic movement update.
-  if(data&&Number.isFinite(data.x)&&Number.isFinite(data.z)&&insideArenaPad(data.x,data.z)){
+  if(data&&Number.isFinite(data.x)&&Number.isFinite(data.z)&&insideArenaPad(data.x,data.z)&&Math.hypot(data.x-p.x,data.z-p.z)<8){
    p.x=data.x;p.z=data.z
   }
   if(!insideArenaPad(p.x,p.z)){send(socket,'notice','Stand on the marked Bat Arena pad to join.');return}
@@ -90,7 +91,7 @@ export function arena({residents}){
   if(type==='fall')announce({target:id});
   else{
    announce({swing:true});
-   setTimeout(()=>{
+   setTimeout(safe('arena-bat',()=>{
     if(!residents.has(id)||p.entry!==entry||p.space!==room||(room==='arena'&&!isAlive(id)))return;
     let target=null,closest=1.75;
     for(const {p:other} of residents.values()){
@@ -103,7 +104,7 @@ export function arena({residents}){
      target.hit=randomUUID();
      announce({target:target.id,hit:target.hit,impact:true,angle,x:target.x,z:target.z});
     }
-   },230)
+   }),230)
   }
  }
  return {updateArenaQueue,returnToCity,finishArena,requestQueue,bat,ringOut,isAlive,remove,leaveArena,get active(){return !!round}}

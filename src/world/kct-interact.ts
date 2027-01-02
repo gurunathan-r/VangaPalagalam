@@ -5,10 +5,13 @@ import {createCanvasTexture} from '../utils/canvas';
 
 type Trip={from:number,to:number,start:number,duration:number};
 type Toggle={id:number,open:boolean};
-type Door={id:number,x:number,y:number,z:number,width:number,height:number,root:T.Group,angle:number,open:boolean,swing:number};
+type Door={id:number,x:number,y:number,z:number,width:number,height:number,root:T.Group,angle:number,cos:number,sin:number,open:boolean,swing:number};
+const doorCellSize=4;
+const doorCellKey=(cx:number,cz:number)=>(cx+16384)*32768+(cz+16384);
 
 export function kctInteract(){
  const doors:Door[]=[];
+ const doorGrid=new Map<number,Door[]>();
  const state=new Set<number>();
  let trip:Trip={from:0,to:0,start:0,duration:0};
  let clockOffset=Date.now()-performance.now(),ready=false;
@@ -41,7 +44,16 @@ export function kctInteract(){
    const swing=z<104.75?1:-1;
    const open=state.has(Number(id)),angle=open?swing*Math.PI*.55:0;
    root.rotation.y=angle;rig.add(root);
-   doors.push({id:Number(id),x,y,z,width,height,root,open,angle,swing});
+   const door:Door={id:Number(id),x,y,z,width,height,root,open,angle,cos:Math.cos(angle),sin:Math.sin(angle),swing};
+   doors.push(door);
+   const pad=width+.22;
+   const x0=Math.floor((x-pad)/doorCellSize),x1=Math.floor((x+pad)/doorCellSize);
+   const z0=Math.floor((z-pad)/doorCellSize),z1=Math.floor((z+pad)/doorCellSize);
+   for(let cx=x0;cx<=x1;cx++)for(let cz=z0;cz<=z1;cz++){
+    const key=doorCellKey(cx,cz);
+    const list=doorGrid.get(key);
+    if(list)list.push(door);else doorGrid.set(key,[door]);
+   }
   }
   const {x,z,halfDepth,floors}=kctLift;
   const height=floors.at(-1)!-floors[0]+3.2,mid=floors[0]+height/2;
@@ -99,8 +111,13 @@ export function kctInteract(){
   for(const door of doors){
    door.root.visible=Math.abs(viewer.x-door.x)<=45&&Math.abs(viewer.z-door.z)<=45&&Math.abs(feet-door.y)<=13;
    const target=door.open?door.swing*Math.PI*.55:0;
-   door.angle=door.root.visible?T.MathUtils.damp(door.angle,target,11,dt):target;
-   door.root.rotation.y=door.angle;
+   const nextAngle=door.root.visible?T.MathUtils.damp(door.angle,target,11,dt):target;
+   if(nextAngle!==door.angle){
+    door.angle=nextAngle;
+    door.cos=Math.cos(nextAngle);
+    door.sin=Math.sin(nextAngle);
+    door.root.rotation.y=nextAngle;
+   }
   }
  }
  function inside(x:number,z:number){return ready&&insideKctLift(x,z)}
@@ -124,10 +141,12 @@ export function kctInteract(){
     }
    }
   }
-  for(const door of doors){
+  const near=doorGrid.get(doorCellKey(Math.floor(x/doorCellSize),Math.floor(z/doorCellSize)));
+  if(!near)return false;
+  for(const door of near){
    if(y<door.y||y>door.y+door.height||Math.abs(z-door.z)>door.width+.22||Math.abs(x-door.x)>door.width+.22)continue;
    const dx=x-door.root.position.x,dz=z-door.z;
-   const u=dx*Math.cos(door.angle)-dz*Math.sin(door.angle),v=dx*Math.sin(door.angle)+dz*Math.cos(door.angle);
+   const u=dx*door.cos-dz*door.sin,v=dx*door.sin+dz*door.cos;
    if(u>-.19&&u<door.width+.19&&Math.abs(v)<.23)return true;
   }
   return false;

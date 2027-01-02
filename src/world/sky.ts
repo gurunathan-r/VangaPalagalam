@@ -58,6 +58,6 @@ export function createSky(scene:T.Scene,sun:T.DirectionalLight,ambient:T.Hemisph
   stars.material.opacity=1-day;stars.visible=day<.98;ambient.intensity=.5+day*1.35;sun.intensity=.25+day*1.75;
   sun.color.set(alt<-.12?0xb6caf2:twilight>.5?0xffc38d:0xffe9c9);if(scene.fog)scene.fog.color.copy(horizon);
   // Match the shadow map and light direction without re-rendering all shadows every frame.
-  if(lastLighting<0||now-lastLighting>1000){sun.position.copy(direction).multiplyScalar(alt<0?-105:105);sun.position.y=Math.max(6,sun.position.y);lastLighting=now;return true}return false
+  if(lastLighting<0||(mode==='auto'&&now-lastLighting>1000)){sun.position.copy(direction).multiplyScalar(alt<0?-105:105);sun.position.y=Math.max(6,sun.position.y);lastLighting=now;return true}return false
  }
 }

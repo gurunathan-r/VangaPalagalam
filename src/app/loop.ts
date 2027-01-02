@@ -20,7 +20,7 @@ import type { Effects } from '../audio/effects';
 import type { RoomMedia } from '../audio/room-media';
 import type { ClubRadio } from '../audio/club-radio';
 import { floorAt, advanceShove, arenaDrop, stepLocalPlayer } from './movement';
-import { $ } from './dom';
+import { $, toast } from './dom';
 import type { AppState } from './state';
 
 export interface LoopDeps {
@@ -107,7 +107,11 @@ export interface LoopDeps {
     wheel: number;
     drifting: boolean;
     drive: (dt: number, f: number, s: number, brake: boolean, avatar: T.Group) => number;
-    update: (dt: number, actor: (id: string) => T.Group | undefined, floorFn: (x: number, z: number) => number) => void;
+    update: (
+      dt: number,
+      actor: (id: string) => T.Group | undefined,
+      floorFn: (x: number, z: number, previous?: number) => number
+    ) => void;
   };
   basketballs: { update: (dt: number, onScore: () => void) => void };
   snow: (time: number, x: number, z: number, enabled: boolean, roof: (x: number, z: number) => boolean) => void;
@@ -165,10 +169,11 @@ export function startAnimationLoop(state: AppState, deps: LoopDeps): void {
   } = deps;
 
   let lastFrameErrorAt = -Infinity;
+  let consecutiveFrameErrors = 0;
 
   renderer.setAnimationLoop((now: number) => {
     try {
-      if (!state.entered || state.landscapeBlocked) return;
+      if (!state.entered || state.landscapeBlocked || state.contextLost) return;
       if (!state.frameWindow || now - state.last > 500) {
         state.frameWindow = now;
         state.frameCount = 0;
@@ -295,13 +300,13 @@ export function startAnimationLoop(state: AppState, deps: LoopDeps): void {
         e.g.userData.renderLift = flying
           ? flightLift
           : T.MathUtils.lerp(e.g.userData.renderLift || 0, e.g.userData.lift, blend);
-        e.g.position.y += e.g.userData.renderLift + arenaDrop(e.g, dt, state.space);
+        e.g.position.y += e.g.userData.renderLift + arenaDrop(e.g, dt, peerSpace);
       }
 
       scooter.update(
         dt,
         (id) => (id === state.self ? avatar : state.peers.get(id)?.g),
-        (x, z) => floorAt(x, z, state.space)
+        (x, z, previous) => floorAt(x, z, state.space, previous)
       );
 
       const behindX = Math.sin(state.yaw);
@@ -508,7 +513,9 @@ export function startAnimationLoop(state: AppState, deps: LoopDeps): void {
           flash,
           stageCue
         );
-        deps.performer.update(dt, deps.concert.beatPhase(), radio.playing);
+        if (state.show.stage) {
+          deps.performer.update(dt, deps.concert.beatPhase(), radio.playing);
+        }
       }
 
       if (state.space === 'cafe') cafeInterior?.update(dt);
@@ -567,11 +574,17 @@ export function startAnimationLoop(state: AppState, deps: LoopDeps): void {
       }
       renderer.render(scene, camera);
       phone.update();
+      consecutiveFrameErrors = 0;
       if (!$('loading').hidden) $('loading').hidden = true;
     } catch (error) {
+      if (!$('loading').hidden) $('loading').hidden = true;
+      consecutiveFrameErrors++;
       if (now - lastFrameErrorAt > 1000) {
         lastFrameErrorAt = now;
         console.error('Animation frame error:', error);
+        if (consecutiveFrameErrors === 5) {
+          toast('Display error occurred. Reload if the world stops updating.');
+        }
       }
     }
   });

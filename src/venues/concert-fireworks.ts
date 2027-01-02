@@ -3,7 +3,7 @@ import {createFireworks} from './fireworks.js';
 
 import {finaleSeconds} from './new-year.ts';
 
-const interval=120,duration=15,fps=30;
+const interval=120,duration=15,fps=30,maxCatchup=15;
 
 export function audioFirecrackers(stage:T.Group,onBurst:()=>void){
  const bursts=createFireworks(T,{max:2400,onBurst,flashRange:22});
@@ -45,7 +45,8 @@ export function concertFireworks(stage:T.Group,onBurst:()=>void,beatOffset:(seco
     lastSwitch=trackSwitch;cycle=-2;holiday=false;frame=0
    }
    audible=target-frame<=4;
-   while(frame<target){history=switchAge-frame/fps;show.update(1/fps);frame++}
+   const limit=Math.min(target,frame+maxCatchup);
+   while(frame<limit){history=switchAge-frame/fps;show.update(1/fps);frame++}
    return
   }
   const next=celebrating?0:Math.floor(elapsed/interval);
@@ -63,7 +64,8 @@ export function concertFireworks(stage:T.Group,onBurst:()=>void,beatOffset:(seco
   }
   // Fixed steps give late arrivals the current shells without replaying past bangs.
   const previous=frame;
-  while(frame<target){
+  const limit=Math.min(target,frame+maxCatchup);
+  while(frame<limit){
    history=phase-frame/fps;
    audible=target-previous<=4;
    if(celebrating){
@@ -100,7 +102,8 @@ export function manualFireworks(scene:T.Scene,stage:{x:number,z:number},sound:(d
   }
   ear.copy(listener);nearest=Infinity;
   const audible=target-frame<=4;
-  while(frame<target){
+  const limit=Math.min(target,frame+maxCatchup);
+  while(frame<limit){
    seed=(id+frame*9973)>>>0;
    if(frame%15===0&&frame<s.duration*fps){
     const volley=frame/15;

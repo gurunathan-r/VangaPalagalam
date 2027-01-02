@@ -24,7 +24,17 @@ export class ConcertYouTube{
   const link=document.createElement('a');
   link.href='https://www.youtube.com/watch?v='+VIDEO_ID;
   link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open on YouTube ↗';
-  bar.append(title,link);
+  const toggle=document.createElement('button');
+  toggle.type='button';toggle.textContent='−';
+  toggle.setAttribute('aria-label','Minimize concert video');
+  toggle.setAttribute('aria-expanded','true');
+  toggle.onclick=()=>{
+   const minimized=this.panel.classList.toggle('minimized');
+   toggle.textContent=minimized?'Show':'−';
+   toggle.setAttribute('aria-label',minimized?'Show concert video':'Minimize concert video');
+   toggle.setAttribute('aria-expanded',String(!minimized));
+  };
+  bar.append(title,link,toggle);
   this.host=document.createElement('div');this.host.className='concert-video-frame';
   this.panel.append(bar,this.host);
   (document.getElementById('gameui')??document.body).append(this.panel);

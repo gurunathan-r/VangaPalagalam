@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {square} from '../../shared/rail/ludo.mjs';
+import {styleKey} from '../utils/style-key.ts';
 
 const _box=new T.Box3();
 const _center=new T.Vector3();
@@ -14,10 +15,7 @@ const _normalVec=new T.Vector3();
 
 function residentKey(person:any){
  if(!person)return undefined;
- const st=person.style;
- return st
-  ?`${person.id}|${person.admin?1:0}|${st.body},${st.skin},${st.hair},${st.shirt},${st.pants},${st.shoes},${st.accessory}`
-  :`${person.id}|${person.admin?1:0}|`;
+ return `${person.id}|${styleKey(person.style,!!person.admin)}`;
 }
 
 export const ludoColors=['Red','Green','Yellow','Blue'];

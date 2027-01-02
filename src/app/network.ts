@@ -10,6 +10,7 @@ import type { Effects } from '../audio/effects';
 import type { RoomMedia } from '../audio/room-media';
 import type { ClubRadio } from '../audio/club-radio';
 import { benches } from '../../shared/rail/route.mjs';
+import { styleKey } from '../utils/style-key';
 import {
   $,
   openPanel,
@@ -20,10 +21,9 @@ import {
 } from './dom';
 import type { AppState, Item } from './state';
 
-function styleKey(style: Record<string, unknown> | undefined): string {
-  if (!style) return '';
-  return `${style.body ?? ''},${style.skin ?? ''},${style.hair ?? ''},${style.shirt ?? ''},${style.pants ?? ''},${style.shoes ?? ''},${style.accessory ?? ''}`;
-}
+const MAX_RECONNECT_ATTEMPTS = 8;
+const SILENT_TYPES = new Set(['move', 'voice', 'signal', 'paintball-ping', 'phone-view']);
+const isTouch = () => document.body.classList.contains('touch-controls');
 
 export interface NetworkDeps {
   scene: T.Scene;
@@ -96,11 +96,112 @@ export interface NetworkDeps {
 
 export function createNetworkClient(state: AppState, deps: NetworkDeps) {
   let socket: WebSocket | null = null;
+  let reconnectAttempt = 0;
+  let reconnectTimer = 0;
+  let deniedReceived = false;
+  let malformedLogged = false;
+  let lastOfflineWarn = -Infinity;
+  let reconnectOverlay: HTMLDivElement | null = null;
+  let reconnectText: HTMLSpanElement | null = null;
+  let reconnectBtn: HTMLButtonElement | null = null;
   const broadcaster = createBroadcaster();
+
+  function showReconnectOverlay(message: string, actionLabel?: string, onAction?: () => void): void {
+    if (!reconnectOverlay) {
+      reconnectOverlay = document.createElement('div');
+      reconnectOverlay.id = 'reconnect-status';
+      reconnectOverlay.setAttribute('role', 'status');
+      reconnectOverlay.setAttribute('aria-live', 'polite');
+      Object.assign(reconnectOverlay.style, {
+        position: 'fixed',
+        top: '14px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: '1200',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        padding: '8px 14px',
+        borderRadius: '12px',
+        background: 'rgba(18, 22, 30, 0.92)',
+        color: '#fff6df',
+        font: '600 13px system-ui, sans-serif',
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+        border: '1px solid rgba(255, 232, 180, 0.25)',
+      });
+      reconnectText = document.createElement('span');
+      reconnectBtn = document.createElement('button');
+      reconnectBtn.type = 'button';
+      Object.assign(reconnectBtn.style, {
+        border: '0',
+        borderRadius: '8px',
+        background: '#e0a94d',
+        color: '#1b160d',
+        font: '600 12px system-ui, sans-serif',
+        padding: '4px 10px',
+        cursor: 'pointer',
+      });
+      reconnectOverlay.append(reconnectText, reconnectBtn);
+      document.body.append(reconnectOverlay);
+    }
+    reconnectOverlay.hidden = false;
+    reconnectText!.textContent = message;
+    if (actionLabel && onAction) {
+      reconnectBtn!.hidden = false;
+      reconnectBtn!.textContent = actionLabel;
+      reconnectBtn!.onclick = onAction;
+    } else {
+      reconnectBtn!.hidden = true;
+    }
+  }
+
+  function hideReconnectOverlay(): void {
+    if (reconnectOverlay) reconnectOverlay.hidden = true;
+  }
+
+  function openLoginAgain(): void {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = 0;
+    state.reconnecting = false;
+    state.connected = false;
+    state.resumeToken = '';
+    reconnectAttempt = 0;
+    hideReconnectOverlay();
+    $('authenticate').disabled = false;
+    openPanel('login', state.keys);
+  }
+
+  function scheduleReconnect(): void {
+    clearTimeout(reconnectTimer);
+    if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+      state.reconnecting = false;
+      showReconnectOverlay('Server is offline. Could not reconnect.', 'Retry', () => {
+        reconnectAttempt = 0;
+        scheduleReconnect();
+      });
+      return;
+    }
+    const base = Math.min(15000, 1000 * 2 ** reconnectAttempt);
+    const delay = base + Math.floor(Math.random() * 500);
+    reconnectAttempt++;
+    state.reconnecting = true;
+    showReconnectOverlay(`Reconnecting… (${reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS})`);
+    reconnectTimer = window.setTimeout(() => {
+      connectNeighbors(0, true);
+    }, delay);
+  }
 
   function send(type: string, data: unknown): void {
     if (socket?.readyState === 1) {
       socket.send(JSON.stringify({ type, data }));
+      return;
+    }
+    if (!SILENT_TYPES.has(type) && (state.connected || state.reconnecting)) {
+      const now = performance.now();
+      if (now - lastOfflineWarn > 2500) {
+        lastOfflineWarn = now;
+        toast(state.reconnecting ? 'Reconnecting to server…' : 'Not connected to server.');
+      }
     }
   }
 
@@ -209,7 +310,7 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       state.standSpot.set(b.x, 0, 0);
       state.yaw = state.basis = b.yaw + Math.PI;
       state.pitch = 0.07;
-      toast('Seated · Press E or move to stand');
+      toast(isTouch() ? 'Seated · Tap Stand or move to stand' : 'Seated · Press E or move to stand');
     },
     'paintball-state': (data) => deps.paintball.apply(data),
     'paintball-shot': (data) => deps.paintball.shot(data),
@@ -247,7 +348,11 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
         data.space === 'ride' || data.space === 'hall' ? -Math.PI / 2 : 0;
       state.pitch = data.space === 'ride' ? 0.05 : 0.28;
       if (data.space === 'paintball') {
-        toast('Ready up for Paintball · Click or press F to shoot');
+        toast(
+          isTouch()
+            ? 'Ready up for Paintball'
+            : 'Ready up for Paintball · Click or press F to shoot'
+        );
         return;
       }
       if (data.teleport) {
@@ -256,7 +361,9 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       }
       toast(
         data.space === 'ride'
-          ? 'Walk down the aisle · E to sit or exit at an open door'
+          ? isTouch()
+            ? 'Walk down the aisle · Exit at an open door'
+            : 'Walk down the aisle · E to sit or exit at an open door'
           : data.space === 'hall'
             ? 'Follow the ramp to the games · Return here for West End'
             : 'Welcome back to West End'
@@ -273,11 +380,27 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
     },
     discussion: (data) => deps.rail.chat(data),
     denied: (data) => {
+      deniedReceived = true;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
       $('error').textContent = data;
+      if (state.reconnecting || state.connected) {
+        state.reconnecting = false;
+        state.resumeToken = '';
+        showReconnectOverlay(String(data || 'Session expired. Sign in again.'), 'Sign in', openLoginAgain);
+      }
       socket?.close();
     },
     show: (data) => applyShow(data),
     welcome: (data) => {
+      const resumed = !!data.resumed;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
+      reconnectAttempt = 0;
+      deniedReceived = false;
+      state.reconnecting = false;
+      state.resumeToken = typeof data.resumeToken === 'string' ? data.resumeToken : '';
+      hideReconnectOverlay();
       applyShow(data);
       if (data.kct) {
         campus.syncDoors(data.kct.doors);
@@ -286,29 +409,33 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       syncStock(data.stock ?? data);
       deps.refreshInventory();
       deps.rail.sync(data.time);
-      $('password').value = '';
-      $('nick').value = state.nickname;
       $('admin').hidden = !data.admin;
       if (data.admin) {
         deps.scene.add(deps.personalStrobe);
         deps.dressAdmin();
       }
-      deps.completeLaunchScreen();
-      $<HTMLDialogElement>('login').close();
       state.concertEpoch = data.concertEpoch ?? state.concertEpoch;
       deps.clubMedia.key = deps.cinemaMedia.key = data.uploadKey;
       state.mapColor = data.color ?? 0;
-      forget('local');
-      deps.effects.play('join');
-      if (state.space.startsWith('home:')) deps.visit('street');
       state.connected = true;
       state.self = deps.voice.self = data.id;
       deps.voice.ice = data.ice;
       state.home = data.home;
+      if (!resumed) {
+        $('password').value = '';
+        $('nick').value = state.nickname;
+        deps.completeLaunchScreen();
+        $<HTMLDialogElement>('login').close();
+        forget('local');
+        deps.effects.play('join');
+        if (state.space.startsWith('home:')) deps.visit('street');
+        if (state.arenaJoinPending && deps.onArenaPad()) deps.joinArena();
+        state.arenaJoinPending = false;
+      } else {
+        toast('Reconnected to the city');
+      }
       send('enter', state.space);
       send('equip', state.held);
-      if (state.arenaJoinPending && deps.onArenaPad()) deps.joinArena();
-      state.arenaJoinPending = false;
       $('status').textContent = 'Connected · voice off';
       deps.updateMic();
       deps.refreshHome();
@@ -477,11 +604,14 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
           delete deps.avatar.userData.fall;
           delete deps.avatar.userData.mealAt;
           const local = data.find((p: any) => p.id === state.self);
-          deps.avatar.position.x = local.x;
-          deps.avatar.position.z = local.z;
-          deps.avatar.userData.scooter = local.driver === state.self ? 'driver' : 'rear';
-          state.yaw = local.yaw - Math.PI;
+          if (local) {
+            deps.avatar.position.x = local.x;
+            deps.avatar.position.z = local.z;
+            deps.avatar.userData.scooter = local.driver === state.self ? 'driver' : 'rear';
+            state.yaw = local.yaw - Math.PI;
+          }
           state.pitch = 0.22;
+          send('equip', 'hand');
         } else {
           if (deps.avatar.userData.scooter && state.space === 'street') {
             const p = deps.avatar.position;
@@ -511,7 +641,7 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
         people.dataset.ids = signature;
       }
       const ids = new Set<string>();
-      const nearby: string[] = [];
+      const nearby: { id: string; dist: number }[] = [];
       for (const player of data) {
         if (player.id === state.self) continue;
         const local = player.space === state.space;
@@ -524,19 +654,18 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
         }
         ids.add(player.id);
         if (local && changed) people.add(new Option(player.nick, player.id));
+        const dx = player.x - deps.avatar.position.x;
+        const dz = player.z - deps.avatar.position.z;
+        const dy =
+          state.space === 'street'
+            ? (player.floorY ?? 0) - (deps.avatar.userData.floorY ?? 0)
+            : 0;
         if (
           local &&
           player.voice &&
-          withinVoiceRange(
-            player.x - deps.avatar.position.x,
-            player.z - deps.avatar.position.z,
-            state.space === 'street'
-              ? (player.floorY ?? 0) - (deps.avatar.userData.floorY ?? 0)
-              : 0,
-            deps.voice.allowed.has(player.id)
-          )
+          withinVoiceRange(dx, dz, dy, deps.voice.allowed.has(player.id))
         ) {
-          nearby.push(player.id);
+          nearby.push({ id: player.id, dist: Math.hypot(dx, dz, dy) });
         }
         let e = state.peers.get(player.id);
         if (!e) {
@@ -573,7 +702,7 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
           state.space === 'paintball'
             ? deps.paintball.playerLabel(player.id, player.nick)
             : player.nick;
-        const key = styleKey(player.style);
+        const key = styleKey(player.style, player.admin);
         if (e.key !== key) {
           dress(e.g, { ...initial, ...player.style }, player.admin);
           e.key = key;
@@ -604,19 +733,23 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
         if (!ids.has(id)) removePeer(id);
       }
       if (ids.has(previous)) people.value = previous;
-      void deps.voice.update(nearby);
+      nearby.sort((a, b) => a.dist - b.dist);
+      void deps.voice.update(nearby.map((p) => p.id));
       deps.updateMic();
     },
   };
 
-  function connectNeighbors(attempt = 0): void {
+  function connectNeighbors(attempt = 0, isResume = false): void {
     if (socket && socket.readyState < 2) return;
-    $('error').textContent = '';
+    if (!isResume) {
+      $('error').textContent = '';
+      deniedReceived = false;
+    }
     if (location.protocol === 'file:') {
       $('error').textContent = 'Open the hosted city to sign in.';
       return;
     }
-    $('authenticate').disabled = true;
+    if (!isResume) $('authenticate').disabled = true;
     socket = new WebSocket((gameOrigin || location.origin).replace(/^http/, 'ws') + '/live');
     const client = socket;
     const deadline = setTimeout(() => {
@@ -624,6 +757,10 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
     }, 12000);
     client.onopen = () => {
       clearTimeout(deadline);
+      if (isResume && state.resumeToken) {
+        send('resume', { token: state.resumeToken });
+        return;
+      }
       send('join', {
         nick: state.nickname,
         password: $('password').value,
@@ -635,13 +772,16 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       if (socket !== client) return;
       if (
         !state.connected &&
+        !state.reconnecting &&
+        !deniedReceived &&
         !$('error').textContent &&
         event.code === 1006 &&
         attempt < 2 &&
         $('mode').value !== 'Create account'
       ) {
+        $('error').textContent = 'Retrying connection…';
         setTimeout(() => {
-          if (socket === client) connectNeighbors(attempt + 1);
+          if (socket === client) connectNeighbors(attempt + 1, false);
         }, 800 * (attempt + 1));
         return;
       }
@@ -651,9 +791,21 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       deps.action.disabled = false;
       for (const id of ['jump', 'fall']) $(id).hidden = false;
       broadcaster.clear();
-      if (state.connected) {
+      if (state.connected || state.reconnecting) {
         deps.voice.stop();
-        location.reload();
+        if (deniedReceived) return;
+        if (event.code === 4001) {
+          state.reconnecting = false;
+          state.resumeToken = '';
+          showReconnectOverlay('Disconnected by admin.', 'Reload', () => location.reload());
+          return;
+        }
+        if (state.resumeToken) {
+          scheduleReconnect();
+          return;
+        }
+        state.reconnecting = false;
+        showReconnectOverlay('Disconnected from server.', 'Sign in', openLoginAgain);
         return;
       }
       $('authenticate').disabled = false;
@@ -667,9 +819,19 @@ export function createNetworkClient(state: AppState, deps: NetworkDeps) {
       }
     };
     client.onmessage = (e) => {
-      const { type, data } = JSON.parse(e.data);
-      const handler = handlers[type];
-      if (handler) handler(data);
+      let msg: { type?: string; data?: any };
+      try {
+        msg = JSON.parse(e.data);
+      } catch (err) {
+        if (!malformedLogged) {
+          malformedLogged = true;
+          console.warn('Ignored malformed server message:', err);
+        }
+        return;
+      }
+      if (!msg || typeof msg.type !== 'string') return;
+      const handler = handlers[msg.type];
+      if (handler) handler(msg.data);
     };
   }
 

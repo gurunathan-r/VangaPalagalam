@@ -20,11 +20,23 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
   points.frustumCulled = false;
   group.add(points);
 
-  const live = Array.from({ length: max }, () => ({ life: 0 }));
+  const live = Array.from({ length: max }, () => ({
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, g: 0, b: 0,
+    life: 0, full: 1, gravity: 6, drag: 1.3, trail: 0, twinkle: false,
+  }));
   let cursor = 0;
-  function spawn(x, y, z, vx, vy, vz, c, life, { gravity = 6, drag = 1.3, trail = 0, twinkle = false } = {}) {
-    const p = live[cursor]; cursor = (cursor + 1) % max;
-    Object.assign(p, { x, y, z, vx, vy, vz, r: c.r, g: c.g, b: c.b, life, full: life, gravity, drag, trail, twinkle });
+  let activeCount = 0;
+  let bufferDirty = false;
+  function spawn(x, y, z, vx, vy, vz, r, g, b, life, gravity = 6, drag = 1.3, trail = 0, twinkle = false) {
+    const p = live[cursor];
+    cursor = (cursor + 1) % max;
+    if (p.life <= 0) activeCount++;
+    p.x = x; p.y = y; p.z = z;
+    p.vx = vx; p.vy = vy; p.vz = vz;
+    p.r = r; p.g = g; p.b = b;
+    p.life = life; p.full = life;
+    p.gravity = gravity; p.drag = drag; p.trail = trail; p.twinkle = twinkle;
+    bufferDirty = true;
   }
 
   const flash = new THREE.PointLight(0xffffff, 0, flashRange, 1);
@@ -44,10 +56,11 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
   function burst(s) {
     const { x, y, z, kind, hue } = s;
     const main = kind === 'willow' ? gold : hsl(hue);
-    const emit = (n, speed, c, life, opts, shape) => {
+    const emit = (n, speed, c, life, gravity = 6, drag = 1.3, trail = 0, twinkle = false, ring = false) => {
+      const cr = c.r, cg = c.g, cb = c.b;
       for (let i = 0; i < n; i++) {
         let dx, dy, dz;
-        if (shape === 'ring') {
+        if (ring) {
           const a = (i / n) * Math.PI * 2;
           dx = Math.cos(a); dy = Math.sin(a) * 0.85; dz = Math.sin(a) * 0.5;
         } else {                                     // even spread over a sphere
@@ -56,22 +69,22 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
           dx = Math.cos(a) * r; dz = Math.sin(a) * r;
         }
         const v = speed * rand(0.88, 1.08);
-        spawn(x, y, z, dx * v, dy * v, dz * v, c, life * rand(0.8, 1.15), opts);
+        spawn(x, y, z, dx * v, dy * v, dz * v, cr, cg, cb, life * rand(0.8, 1.15), gravity, drag, trail, twinkle);
       }
     };
     if (kind === 'ring') {
-      emit(90, 13, main, 1.7, {}, 'ring');
-      emit(50, 6, hsl(hue + 0.5), 1.5, {}, 'ring');
+      emit(90, 13, main, 1.7, 6, 1.3, 0, false, true);
+      emit(50, 6, hsl(hue + 0.5), 1.5, 6, 1.3, 0, false, true);
     } else if (kind === 'willow') {
-      emit(130, 9, main, 3.2, { gravity: 3.5, drag: 0.9, trail: 14 });
+      emit(130, 9, main, 3.2, 3.5, 0.9, 14);
     } else if (kind === 'crackle') {
-      emit(180, 11, main, 1.5, { twinkle: true });
-      emit(70, 7, white, 1.9, { twinkle: true });
+      emit(180, 11, main, 1.5, 6, 1.3, 0, true);
+      emit(70, 7, white, 1.9, 6, 1.3, 0, true);
     } else if (kind === 'double') {
       emit(170, 13, main, 1.8);
       emit(80, 6, hsl(hue + 0.4), 1.6);
     } else {
-      emit(220, 12, main, 1.9, { trail: 6 });
+      emit(220, 12, main, 1.9, 6, 1.3, 6);
     }
     flash.position.set(x, y, z + 4);
     flash.color.copy(main);
@@ -97,28 +110,39 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
     for (let i = shells.length - 1; i >= 0; i--) {
       const s = shells[i];
       s.t -= dt; s.vy -= s.a * dt; s.x += s.vx * dt; s.y += s.vy * dt;
-      spawn(s.x, s.y, s.z, rand(-0.4, 0.4), rand(-1, 0), rand(-0.4, 0.4), gold, 0.45);
+      spawn(s.x, s.y, s.z, rand(-0.4, 0.4), rand(-1, 0), rand(-0.4, 0.4), gold.r, gold.g, gold.b, 0.45);
       if (s.t <= 0) { shells.splice(i, 1); burst(s); }
     }
 
-    for (let i = 0; i < max; i++) {
-      const p = live[i];
-      let k = 0;
-      if (p.life > 0) {
-        p.life -= dt;
-        const d = Math.exp(-p.drag * dt);
-        p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.gravity * dt;
-        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-        if (p.trail && random() < p.trail * dt)
-          spawn(p.x, p.y, p.z, 0, 0, 0, { r: p.r * 0.6, g: p.g * 0.6, b: p.b * 0.6 }, 0.5, { gravity: 1 });
-        k = Math.max(0, Math.min(1, (p.life / p.full) * 1.8));
-        if (p.twinkle && p.life < p.full * 0.6) k *= random() < 0.5 ? 0.1 : 1.6;
-        pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z;
+    if (activeCount > 0 || bufferDirty) {
+      let alive = 0;
+      for (let i = 0; i < max; i++) {
+        const p = live[i];
+        let k = 0;
+        if (p.life > 0) {
+          p.life -= dt;
+          if (p.life > 0) {
+            alive++;
+            const d = Math.exp(-p.drag * dt);
+            p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.gravity * dt;
+            p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+            if (p.trail && random() < p.trail * dt) {
+              spawn(p.x, p.y, p.z, 0, 0, 0, p.r * 0.6, p.g * 0.6, p.b * 0.6, 0.5, 1);
+              alive++;
+            }
+            k = Math.max(0, Math.min(1, (p.life / p.full) * 1.8));
+            if (p.twinkle && p.life < p.full * 0.6) k *= random() < 0.5 ? 0.1 : 1.6;
+            pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z;
+          }
+        }
+        color[i * 3] = p.r * k; color[i * 3 + 1] = p.g * k; color[i * 3 + 2] = p.b * k;
       }
-      color[i * 3] = (p.r || 0) * k; color[i * 3 + 1] = (p.g || 0) * k; color[i * 3 + 2] = (p.b || 0) * k;
+      activeCount = alive;
+      bufferDirty = alive > 0;
+      geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true;
     }
-    geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true;
-    flash.intensity *= Math.exp(-5 * dt);
+    if (flash.intensity > 0.01) flash.intensity *= Math.exp(-5 * dt);
+    else flash.intensity = 0;
   }
 
   return {
@@ -128,7 +152,7 @@ export function createFireworks(THREE, { max = 9000, random = Math.random, onBur
     },
     reset() {
       running = false; queue.length = shells.length = 0;
-      cursor = 0; flash.intensity = 0;
+      cursor = 0; activeCount = 0; bufferDirty = false; flash.intensity = 0;
       for (const particle of live) particle.life = 0;
       color.fill(0); geo.attributes.color.needsUpdate = true;
     },

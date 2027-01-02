@@ -15,7 +15,7 @@ export function hugs({residents}){
   if(invites.has(id))clearHug(invites.get(id),message);
  }
  function withinHug(a,b){
-  return a.space===b.space&&a.space!=='arena'&&Math.hypot(a.x-b.x,a.z-b.z)<=2
+  return a.space===b.space&&a.space!=='arena'&&Math.abs((a.floorY??0)-(b.floorY??0))<2.5&&Math.hypot(a.x-b.x,a.z-b.z)<=2
  }
  function request(conn,data){
   const {id,p,socket}=conn;

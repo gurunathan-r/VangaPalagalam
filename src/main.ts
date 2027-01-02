@@ -32,6 +32,7 @@ const adminCtrl = initAdminUI(state, {
   clubMedia: rig.clubMedia,
   reducedMotion: rig.reducedMotion,
   useItem: () => inventory.useItem(),
+  clearInput: () => input.clearAllInput(),
 });
 
 inventory = createInventoryController(state, {
@@ -69,8 +70,7 @@ const phone = createPhone({
   onToggle(open: boolean) {
     rig.avatar.userData.phoneOpen = open;
     send('phone-view', open);
-    state.keys.clear();
-    state.forward = state.side = 0;
+    input.clearAllInput();
     if (!open) rig.focusWorld();
   },
   onCall(active: boolean) {
@@ -108,7 +108,9 @@ input = createInputController(state, {
 const intro = $<HTMLDialogElement>('intro');
 intro.close();
 intro.remove();
-const completeLaunchScreen = startLaunchScreen(() => openPanel('login', state.keys));
+const completeLaunchScreen = startLaunchScreen(() =>
+  openPanel('login', state.keys, () => input.clearAllInput())
+);
 
 net = createNetworkClient(state, {
   ...rig,
@@ -129,6 +131,7 @@ adminCtrl.bind();
 $('phone').onclick = phone.toggle;
 
 bindHudControls({
+  isConnected: () => state.connected,
   isEffectsEnabled: () => rig.effects.enabled,
   toggleEffects: () => rig.effects.toggle(),
   playClick: () => rig.effects.play('click'),
@@ -167,41 +170,60 @@ $('arrival').onsubmit = async (e) => {
   input.updateLandscapeGate();
   state.nickname = $('nick').value.trim().slice(0, 22) || 'Resident';
   localStorage.setItem('vp-nickname', state.nickname);
-  if (!document.body.classList.contains('touch-controls')) input.lockCamera();
   $<HTMLButtonElement>('enter-world').disabled = true;
   rig.radio.mix.unlock();
   rig.radio.enter('street');
   rig.effects.unlock();
   rig.scooter.preload();
   rig.effects.play('enter');
-  if (input.mobileDevice()) void input.changeFullscreen(true);
+  if (input.mobileDevice()) void input.changeFullscreen(true).catch(() => {});
 
   $('welcome').hidden = true;
   $('loading').hidden = false;
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   void rig.paintball.load().catch((error) => console.error('Paintball assets unavailable:', error));
-  await Promise.all([
-    rig.rail.load().catch((err) => {
-      console.error(err);
-      $('assets').textContent = 'Train assets unavailable. Reload to retry.';
-    }),
-    initWorld((ready, total) => {
-      const bar = $<HTMLProgressElement>('loadbar');
-      bar.max = Math.max(1, total);
-      bar.value = ready;
-      $('loadstatus').textContent = 'Loading city models · ' + ready + ' / ' + total;
-    }),
-  ]);
+  try {
+    await Promise.all([
+      rig.rail.load().catch((err) => {
+        console.error(err);
+        $('assets').textContent = 'Train assets unavailable. Reload to retry.';
+      }),
+      initWorld((ready, total) => {
+        const bar = $<HTMLProgressElement>('loadbar');
+        bar.max = Math.max(1, total);
+        bar.value = ready;
+        $('loadstatus').textContent = 'Loading city models · ' + ready + ' / ' + total;
+      }),
+    ]);
+  } catch (error) {
+    console.error('World load failed:', error);
+    $('loadstatus').textContent = 'Could not load the city. Check your connection and retry.';
+    const loading = $('loading');
+    let retry = loading.querySelector<HTMLButtonElement>('#load-retry');
+    if (!retry) {
+      retry = document.createElement('button');
+      retry.id = 'load-retry';
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.onclick = () => location.reload();
+      loading.append(retry);
+    }
+    $<HTMLButtonElement>('enter-world').disabled = false;
+    return;
+  }
   state.roadside = streetRanking(city);
   state.roadside.render(state.leaders);
   $('loadstatus').textContent = 'Preparing your first view…';
-  state.keys.clear();
+  input.clearAllInput();
   state.entered = true;
   state.last = performance.now();
   wardrobe.disposePreview();
   $('gameui').hidden = false;
   $('gameui').inert = state.landscapeBlocked;
-  if (!state.landscapeBlocked) rig.focusWorld();
+  if (!state.landscapeBlocked) {
+    rig.focusWorld();
+    if (!document.body.classList.contains('touch-controls')) input.lockCamera();
+  }
   if (localStorage.getItem('vp-voice') !== 'off') void voiceCtrl.toggleVoice();
 };
 

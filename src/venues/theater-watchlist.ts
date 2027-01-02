@@ -23,6 +23,7 @@ const videos=[
 export function theaterWatchlist(play:(id:string)=>void){
  const panel=document.createElement('section');
  panel.className='cinema-watchlist';
+ panel.setAttribute('aria-label','Theater watchlist');
  panel.hidden=true;
  const title=document.createElement('h2');
  title.textContent='Theater watchlist';

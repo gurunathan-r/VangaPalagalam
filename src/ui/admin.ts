@@ -2,7 +2,7 @@ type Player={id:string,nick:string,space:string,quiet:boolean};
 import {defaults,shapes,durations} from '../../shared/show.mjs';
 type Settings=typeof defaults;
 const switches=['domeLasers','movieCues','autoFireworks','stage','club','stageLights','clubLights','stageLasers','clubLasers','stageChill','clubChill','disco','floor','snow','strobe','clubStrobe','stageFlames'] as const;
-export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
+export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean,onOpen?:()=>void){
  const get=<T extends HTMLElement=HTMLButtonElement>(id:string)=>document.getElementById(id) as T;
  const panel=get('controls'),launch=get('admin'),roster=get<HTMLSelectElement>('admin-player');
  const message=get<HTMLInputElement>('announcement'),feedback=get('admin-feedback');
@@ -20,7 +20,10 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
  }
  function toggle(open:boolean){
   if(launch.hidden||!enabled())return;
-  if(open&&document.pointerLockElement)document.exitPointerLock();
+  if(open){
+   if(document.pointerLockElement)document.exitPointerLock();
+   onOpen?.();
+  }
   panel.hidden=!open;launch.setAttribute('aria-expanded',String(open));cancel();
   if(!open)focus()
  }
@@ -28,8 +31,13 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
  get('admin-hide').onclick=()=>toggle(false);
  addEventListener('keydown',e=>{
   if(e.repeat||launch.hidden||!enabled())return;
-  if(e.key==='F2'||e.key==='Escape'&&!panel.hidden){
-   e.preventDefault();e.stopPropagation();toggle(e.key==='F2'&&panel.hidden)
+  if(e.key==='F2'){
+   e.preventDefault();e.stopPropagation();toggle(panel.hidden);return;
+  }
+  if(e.key==='Escape'&&!panel.hidden){
+   if(document.querySelector('dialog[open]')||document.querySelector('.ph.open'))return;
+   if(e.target instanceof HTMLElement&&e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+   e.preventDefault();e.stopPropagation();toggle(false)
   }
  },true);
  panel.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement)e.stopPropagation()});
@@ -81,7 +89,7 @@ export function dashboard(send:Function,focus:()=>void,enabled:()=>boolean){
   },
   list(data:Player[],me:string){
    if(launch.hidden)return;
-   const key=JSON.stringify(data.map(p=>[p.id,p.space,p.quiet]));
+   const key=JSON.stringify(data.map(p=>[p.id,p.nick,p.space,p.quiet]));
    if(key===signature)return;
    signature=key;
    const old=roster.value;

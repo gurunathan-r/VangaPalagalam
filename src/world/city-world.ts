@@ -297,6 +297,24 @@ export async function initWorld(progress:(ready:number,total:number)=>void=()=>{
  await Promise.allSettled(jobs.map(job=>job.finally(()=>progress(++ready,jobs.length))));
 }
 const outdoorProps:Rect[]=[];
+const propCellSize=8;
+const propGrid=new Map<number,Rect[]>();
+let indexedProps=0;
+const propCellKey=(cx:number,cz:number)=>(cx+16384)*32768+(cz+16384);
+function indexOutdoorProp(r:Rect){
+ if(r===kctSite)return;
+ const pad=.17;
+ const x0=Math.floor((r.x-r.w/2-pad)/propCellSize),x1=Math.floor((r.x+r.w/2+pad)/propCellSize);
+ const z0=Math.floor((r.z-r.d/2-pad)/propCellSize),z1=Math.floor((r.z+r.d/2+pad)/propCellSize);
+ for(let cx=x0;cx<=x1;cx++)for(let cz=z0;cz<=z1;cz++){
+  const key=propCellKey(cx,cz);
+  const bucket=propGrid.get(key);
+  if(bucket)bucket.push(r);else propGrid.set(key,[r]);
+ }
+}
+function syncOutdoorPropGrid(){
+ for(;indexedProps<outdoorProps.length;indexedProps++)indexOutdoorProp(outdoorProps[indexedProps]);
+}
 export function registerStage(boxes:T.Box3[]){
  for(const {min,max} of boxes)outdoorProps.push({x:stageSite.x+(min.x+max.x)/2,z:stageSite.z+(min.z+max.z)/2,w:max.x-min.x,d:max.z-min.z})
 }
@@ -398,7 +416,11 @@ export function furnish(id:string){
   label(popcorn,'POPCORN',8.6,2,13.5);
   batch(g);return
  }
- for(const x of [-4,4])interiorFixture(g,x,-6.35);
+ for(const x of [-4,4]){
+ interiorFixture(g,x,-6.35);
+ const bulb=g.children.at(-1);
+ if(bulb instanceof T.Mesh)bulb.userData.ownedGeometry=true;
+}
  surface(g,lobby?'tile':'timber',0,0,18,14,floor);
  const paint=lobby?(id==='amber'?'#ac7656':'#758c79'):apt?'#b8b8a2':'#9bad94';
  for(const x of [-9,9]){slab(g,x,0,.20,14,2.9,paint,floor);slab(g,x*.987,0,.08,14,.14,'#695e4e',floor)}
@@ -469,9 +491,13 @@ export function blocked(x:number,z:number,space:string,ignore?:Rect,feet=.13,cam
  if(space==='street'){
   if(Math.abs(x)>streetHalfWidth(z)||z<northernLimit(x)||z>southernLimit(x))return true;
   if(!camera&&kctMovementBlocked(x,z,feet))return true;
-  for(const r of outdoorProps){
-   if(r===ignore||r===kctSite)continue;
-   if(Math.abs(x-r.x)<r.w/2+.17&&Math.abs(z-r.z)<r.d/2+.17)return true
+  syncOutdoorPropGrid();
+  const bucket=propGrid.get(propCellKey(Math.floor(x/propCellSize),Math.floor(z/propCellSize)));
+  if(bucket){
+   for(const r of bucket){
+    if(r===ignore||r===kctSite)continue;
+    if(Math.abs(x-r.x)<r.w/2+.17&&Math.abs(z-r.z)<r.d/2+.17)return true
+   }
   }
   for(const s of sites)if(Math.abs(x-s.x)<7.25&&Math.abs(z-s.z)<6.25)return true;
   return false

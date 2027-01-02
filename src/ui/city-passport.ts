@@ -56,7 +56,10 @@ export function cityPassport(pause:()=>void,resume:()=>void,travel:(id:Stamp)=>v
  }
  button.onclick=()=>{pause();render();dialog.showModal()};
  dialog.querySelector('.passport-heading button')!.addEventListener('click',()=>dialog.close());
- dialog.addEventListener('close',resume);
+ dialog.addEventListener('close',()=>{
+  if(button.isConnected&&!button.hidden)button.focus({preventScroll:true});
+  else resume();
+ });
  dialog.addEventListener('keydown',e=>e.stopPropagation());
  window.addEventListener('focus',()=>{if(dialog.open)render()});
  if(dayTimer!==undefined)window.clearInterval(dayTimer);

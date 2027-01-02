@@ -63,6 +63,10 @@ window.addEventListener("error",event=>{
     fail("The city could not start. Reload to try again.");
   }
 },true);
+window.addEventListener("unhandledrejection",()=>{
+  if(!intro.isConnected||failed)return;
+  fail("The city could not start. Reload to try again.");
+});
 const start=performance.now();
 function animate(now){
   if(!intro.isConnected||failed)return;
@@ -120,8 +124,8 @@ requestAnimationFrame(animate);
 <p>Your name is hidden. Keep personal details out of posts and comments.</p>
 </form>
 <div id="confession-about" hidden><h3>About Confessions</h3><p>Posts and replies are anonymous. Reports are visible to city admins.</p></div>
-<p id="confession-status" role="status"></p>
 </div>
+<p id="confession-status" role="status"></p>
 <nav class="confession-nav" aria-label="Confessions navigation"><button id="confessions-refresh" type="button">Feed</button><button id="confession-new" class="confession-accent" type="button" aria-label="New confession">+</button><button id="confession-info" type="button">About</button></nav>
 </section>
 <dialog id="kct-lift" class="city-dialog" aria-labelledby="kct-lift-title">

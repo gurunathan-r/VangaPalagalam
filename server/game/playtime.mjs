@@ -1,4 +1,4 @@
-import {safe,send} from '../safe.mjs';
+import {safe,send,sendRaw} from '../safe.mjs';
 
 export function playtime({residents,users,send:sendMessage=send}){
  const pendingPlaytime=new Map();
@@ -31,7 +31,10 @@ export function playtime({residents,users,send:sendMessage=send}){
   try{
    const top=await users.board.all(5);
    if(socket)sendMessage(socket,'street-board',top);
-   else for(const r of residents.values())sendMessage(r.socket,'street-board',top);
+   else{
+    const raw=JSON.stringify({type:'street-board',data:top});
+    for(const r of residents.values())sendRaw(r.socket,raw);
+   }
   }catch(error){console.error('Could not load leaderboard:',error.code??error.message)}
  }
  setInterval(safe('playtime-flush',flush),5000).unref();

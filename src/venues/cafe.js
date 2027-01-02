@@ -240,7 +240,7 @@ export function createCafe(menuItems) {
   const hemi = new THREE.HemisphereLight(0xfff2dd, 0x3a2618, 0.8); group.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe2b8, 2.2);
   sun.position.set(-12, 9, 3); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
   Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 });
   group.add(sun);
   const ceilingLight = new THREE.PointLight(0xffd7a8, 14, 14, 1.5); ceilingLight.position.set(1, 3.6, 1); group.add(ceilingLight);

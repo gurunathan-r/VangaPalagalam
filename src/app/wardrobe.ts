@@ -34,6 +34,8 @@ export function initWardrobe(
     preview.setPixelRatio(Math.min(devicePixelRatio || 1, 1.35));
   } catch {
     portraitCanvas.hidden = true;
+    const hint = portraitPanel.querySelector('small');
+    if (hint) hint.hidden = true;
   }
 
   const studio = new T.Scene();
@@ -73,7 +75,9 @@ export function initWardrobe(
 
   let portraitX = 0;
   portraitCanvas.onpointerdown = (e) => {
-    portraitCanvas.setPointerCapture(e.pointerId);
+    try {
+      portraitCanvas.setPointerCapture(e.pointerId);
+    } catch {}
     portraitX = e.clientX;
   };
   portraitCanvas.onpointermove = (e) => {

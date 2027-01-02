@@ -8,7 +8,7 @@
     "start": "node server/city.mjs",
     "start:https": "node server/city.mjs --https",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/accounts-test.mjs && node scripts/phone-test.mjs && node scripts/scooter-test.mjs && node scripts/rail-test.mjs && node scripts/ludo-test.mjs",
+    "test": "node scripts/accounts-test.mjs && node scripts/phone-test.mjs && node scripts/scooter-test.mjs && node scripts/rail-test.mjs && node scripts/ludo-test.mjs && node scripts/security-test.mjs",
     "test:assets": "node scripts/rail-assets.mjs"
   },
   "dependencies": {

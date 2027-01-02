@@ -37,6 +37,7 @@ export class Theater{
  private ytReady=false;
  private sharedSource='';
  private alignTimer=0;
+ private ytLoadTimer=0;
  private resume=document.createElement('button');
  private playbackStatus=document.createElement('span');
  private filmRunning=false;
@@ -64,7 +65,7 @@ export class Theater{
   this.view.textContent=on?'Return to room':'Screen view';
   if(on&&document.pointerLockElement)document.exitPointerLock()
  }
- constructor(readonly shared:RoomMedia,private faceScreen:()=>void){
+ constructor(readonly shared:RoomMedia,private faceScreen:()=>void,private notify?:(msg:string)=>void){
   this.screenOpening.position.set(0,cinemaScreen.y,cinemaScreen.z);this.screenOpening.visible=false;
   const layer=this.projection.domElement;layer.className='theater-projection';layer.hidden=true;
   document.body.append(layer);
@@ -77,8 +78,9 @@ export class Theater{
    this.movie.toggleAttribute('data-wide',this.movie.currentSrc.endsWith('/movies/operation-mole.mp4'));
    this.align()
   });
-  this.resume.type='button';this.resume.textContent='Enable playback';this.resume.hidden=true;
+  this.resume.type='button';this.resume.className='playback-resume';this.resume.textContent='Enable playback';this.resume.hidden=true;
   this.resume.onclick=()=>{if(this.ytReady)this.yt.playVideo();else this.playMovie()};
+  this.playbackStatus.className='playback-status';
   this.playbackStatus.setAttribute('role','status');
   this.movie.onpause=this.movie.onended=this.movie.onemptied=()=>{if(!this.movie.hidden)this.filmRunning=false};
   this.movie.onplaying=()=>{if(!this.movie.hidden)this.filmRunning=true;this.resume.hidden=true;this.playbackStatus.textContent=''};
@@ -100,12 +102,24 @@ export class Theater{
   pick.type='button';pick.textContent='Choose video file';pick.onclick=()=>picker.click();
   picker.onchange=async()=>{
    const file=picker.files?.[0];if(!file)return;
-   if(shared.state){try{await shared.upload(file)}catch{alert('Could not share this video file (256 MB limit).')}picker.value='';return}
+   if(shared.state){
+    try{await shared.upload(file)}
+    catch{
+     const msg='Could not share this video file (256 MB limit).';
+     this.playbackStatus.textContent=msg;
+     this.notify?.(msg);
+    }
+    picker.value='';return
+   }
    if(this.pickedUrl)URL.revokeObjectURL(this.pickedUrl);
    this.movie.loop=false;this.movieUrl=this.pickedUrl=URL.createObjectURL(file);this.id='';this.load();picker.value=''
   };
   this.selection.append(pick,picker,this.resume,this.playbackStatus);shared.mount(this.selection);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&this.focused)this.setFocus(false)});
+  document.addEventListener('keydown',e=>{
+   if(e.key!=='Escape'||!this.focused)return;
+   if(document.querySelector('dialog[open]')||document.querySelector('.ph.open'))return;
+   this.setFocus(false)
+  });
   document.getElementById('gameui')!.append(this.selection,this.watchlist);
   input.oninput=()=>input.setCustomValidity('');
   this.selection.onsubmit=e=>{
@@ -129,7 +143,9 @@ export class Theater{
   if(!this.id){this.frame.removeAttribute('src');return}
   this.loadYoutube(this.id,false)}
  private loadYoutube(id:string,shared:boolean){
+    clearTimeout(this.ytLoadTimer);this.ytLoadTimer=0;
     const start=()=>{
+     clearTimeout(this.ytLoadTimer);this.ytLoadTimer=0;
      if(this.selection.hidden||(shared?this.sharedSource!=='yt:'+id:this.shared.state||this.id!==id))return;
      const YT=(window as any).YT;
      this.frame.removeAttribute('src');
@@ -140,10 +156,15 @@ export class Theater{
     if((window as any).YT?.Player)start();else{
      (window as any).onYouTubeIframeAPIReady=start;
      if(!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')){const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';document.head.append(script)}
+     this.ytLoadTimer=window.setTimeout(()=>{
+      if(!this.ytReady&&!this.selection.hidden){
+       this.playbackStatus.textContent='YouTube player timed out. Check your connection or choose a video file.'
+      }
+     },15000);
     }
  }
  private resetShared(){
-  this.filmRunning=false;clearInterval(this.alignTimer);this.resume.hidden=true;this.playbackStatus.textContent='';
+  this.filmRunning=false;clearInterval(this.alignTimer);clearTimeout(this.ytLoadTimer);this.ytLoadTimer=0;this.resume.hidden=true;this.playbackStatus.textContent='';
   if(this.yt){const anchor=document.createElement('iframe');this.frame.before(anchor);this.yt.destroy();this.frame=anchor;anchor.allow='autoplay; fullscreen; encrypted-media; picture-in-picture';anchor.title='Movie theater YouTube player';this.yt=null}
   this.sharedSource='';this.ytReady=false;this.movie.controls=true
  }
@@ -191,7 +212,7 @@ export class Theater{
   this.resetShared();this.screenOpening.visible=active;
   this.projection.domElement.hidden=this.selection.hidden=!active;
   this.movie.loop=false;
-  if(active){this.faceScreen();this.setFocus(false);this.load()}else{this.movie.pause();this.focused=false;this.projection.domElement.classList.remove('cinema-focus');this.frame.removeAttribute('src')}
+  if(active){this.faceScreen();this.setFocus(false);this.load()}else{this.movie.pause();this.focused=false;this.watchlist.hidden=true;this.projection.domElement.classList.remove('cinema-focus');this.frame.removeAttribute('src')}
  }
  render(camera:T.PerspectiveCamera){
   if(this.width!==innerWidth||this.height!==innerHeight){

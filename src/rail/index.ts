@@ -11,13 +11,11 @@ import {trainModel,board} from './station.js';
 import {createImposterAnimator} from './imposterAnimator.js';
 import {panel} from './panel';
 import {createCanvasTexture} from '../utils/canvas';
+import {styleKey} from '../utils/style-key';
 
 function seatKey(s:any){
  if(!s||s.id===null)return undefined;
- const st=s.style;
- return st
-  ?`${s.id}|${s.name}|${s.admin?1:0}|${st.body},${st.skin},${st.hair},${st.shirt},${st.pants},${st.shoes},${st.accessory}`
-  :`${s.id}|${s.name}|${s.admin?1:0}|`;
+ return `${s.id}|${s.name}|${styleKey(s.style,!!s.admin)}`;
 }
 
 function clearOldArenaMarkers(arena:any){

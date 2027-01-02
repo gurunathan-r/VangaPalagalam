@@ -10,18 +10,37 @@ export interface AdminUIDeps {
   clubMedia: RoomMedia;
   reducedMotion: MediaQueryList;
   useItem: () => void;
+  clearInput?: () => void;
 }
 
 export function initAdminUI(state: AppState, deps: AdminUIDeps) {
-  const { send, focusWorld, clubMedia, reducedMotion, useItem } = deps;
+  const { send, focusWorld, clubMedia, reducedMotion, useItem, clearInput } = deps;
 
   const canTeleport = () => state.connected && !$('admin').hidden;
-  const adminUI = dashboard(send, focusWorld, () => state.entered && state.connected);
+  const adminUI = dashboard(
+    send,
+    focusWorld,
+    () => state.entered && state.connected,
+    clearInput
+  );
   const confessionApp = confessionFeed(
     send,
     () => state.connected,
     () => !$('admin').hidden
   );
+
+  let uploadingTrack = false;
+  const canChangeConcert = () =>
+    state.connected &&
+    !$('admin').hidden &&
+    (state.space === 'street' || state.space === 'club') &&
+    !!clubMedia.state;
+
+  function syncConcertButtons(): void {
+    const allowed = canChangeConcert();
+    $<HTMLButtonElement>('admin-concert-track').disabled = !allowed || uploadingTrack;
+    $<HTMLButtonElement>('admin-concert-default').disabled = !allowed || uploadingTrack;
+  }
 
   function bind(): void {
     const liftDialog = $<HTMLDialogElement>('kct-lift');
@@ -35,11 +54,15 @@ export function initAdminUI(state: AppState, deps: AdminUIDeps) {
     };
 
     const concertFile = $('admin-concert-file');
-    const canChangeConcert = () =>
-      state.connected &&
-      !$('admin').hidden &&
-      (state.space === 'street' || state.space === 'club') &&
-      !!clubMedia.state;
+    syncConcertButtons();
+    new MutationObserver(syncConcertButtons).observe($('controls'), {
+      attributes: true,
+      attributeFilter: ['hidden'],
+    });
+    new MutationObserver(syncConcertButtons).observe($('admin'), {
+      attributes: true,
+      attributeFilter: ['hidden'],
+    });
 
     $('admin-concert-track').onclick = () => {
       if (canChangeConcert()) concertFile.click();
@@ -53,8 +76,8 @@ export function initAdminUI(state: AppState, deps: AdminUIDeps) {
       const file = concertFile.files?.[0];
       concertFile.value = '';
       if (!file || !canChangeConcert()) return;
-      const button = $<HTMLButtonElement>('admin-concert-track');
-      button.disabled = true;
+      uploadingTrack = true;
+      syncConcertButtons();
       adminUI.status('Uploading concert track…');
       try {
         await clubMedia.upload(file);
@@ -62,7 +85,8 @@ export function initAdminUI(state: AppState, deps: AdminUIDeps) {
       } catch {
         adminUI.status('Could not upload the track. Choose an audio file under 256 MB.');
       } finally {
-        button.disabled = false;
+        uploadingTrack = false;
+        syncConcertButtons();
       }
     };
     $('admin-personal-strobe').onclick = () => {
@@ -80,5 +104,5 @@ export function initAdminUI(state: AppState, deps: AdminUIDeps) {
     window.addEventListener('buy-compa', () => send('buy', null));
   }
 
-  return { adminUI, confessionApp, canTeleport, bind };
+  return { adminUI, confessionApp, canTeleport, syncConcertButtons, bind };
 }

@@ -4,6 +4,14 @@ import {streetHalfWidth,northernLimit,southernLimit} from '../../shared/concert-
 import {joinMedia,changeMedia} from '../room-media.mjs';
 import {actions,clean,send,sendRaw,spaces} from '../safe.mjs';
 
+const STYLE_LIMITS=[
+ ['head',5],['body',2],['glasses',6],['outfit',5],['footwear',5],
+ ['hair',5],['skin',5],['shirt',5],['pants',5],['shoes',5]
+];
+const PAINTBALL_BLOCKED=new Set(['enter','rail','arena-queue','arena-swing','action','equip','swing','fall','basketball','hug-request','hug-answer']);
+const DRIVER_BLOCKED=new Set(['rail','enter','arena-queue','arena-swing','hug-request','hug-answer','action','equip','swing','fall','basketball']);
+const TRANSIT_BLOCKED=new Set(['enter','arena-queue','hug-request','hug-answer']);
+
 export function createHandlers({config,homes,residents,users,confessions,show,playtime,stock,phone,fleet,rail,paintball,arena,hugs,kct,admin}){
  const {changeStock,handlers:stockHandlers}=stock;
  const canEquip=(conn,item)=>item==='coffee'?conn.inventory.coffees>0:
@@ -122,7 +130,7 @@ export function createHandlers({config,homes,residents,users,confessions,show,pl
    if(p.space==='ride')rail.walk(p,data);
    if(p.space==='hall')paintball.queuePosition(p,p.x,p.z);
    if(p.space==='arena'&&(Math.abs(p.x)>9||Math.abs(p.z)>7))arena.ringOut(residents.get(id));
-   for(const [k,max] of Object.entries({head:5,body:2,glasses:6,outfit:5,footwear:5,hair:5,skin:5,shirt:5,pants:5,shoes:5}))
+   for(const [k,max] of STYLE_LIMITS)
     if(Number.isInteger(data.style?.[k])&&data.style[k]>=0&&data.style[k]<max)p.style[k]=data.style[k];
   },
   voice(conn,data){
@@ -134,7 +142,7 @@ export function createHandlers({config,homes,residents,users,confessions,show,pl
    const {id,p}=conn;
    if(p.voice&&data){
     const other=residents.get(data.to);
-    if(other?.p.voice&&p.space===other.p.space&&Math.hypot(p.x-other.p.x,p.z-other.p.z)<21)
+    if(other?.p.voice&&p.space===other.p.space&&Math.abs((p.floorY??0)-(other.p.floorY??0))<5&&Math.hypot(p.x-other.p.x,p.z-other.p.z)<21)
      send(other.socket,'signal',{from:id,space:p.space,packet:data.packet});
    }
   },
@@ -162,13 +170,13 @@ export function createHandlers({config,homes,residents,users,confessions,show,pl
    return;
   }
   if(type==='paintball'){paintball.request(p,data);return}
-  if(p.space==='paintball'&&['enter','rail','arena-queue','action','equip','swing','fall','basketball','hug-request','hug-answer'].includes(type))return;
+  if(p.space==='paintball'&&PAINTBALL_BLOCKED.has(type))return;
   if(type==='phone-view'){p.phoneOpen=data===true;return}
   if(type==='phone'){phone.handle(id,data);return}
   if(type==='scooter'){fleet.request(p,data,now);return}
-  if(p.driver&&['rail','enter','arena-queue','hug-request','hug-answer','action','equip','swing','fall','basketball'].includes(type))return;
+  if(p.driver&&DRIVER_BLOCKED.has(type))return;
   if(type==='rail'){rail.request(p,data);return}
-  if((p.space==='ride'||p.space==='hall')&&['enter','arena-queue','hug-request','hug-answer'].includes(type))return;
+  if((p.space==='ride'||p.space==='hall')&&TRANSIT_BLOCKED.has(type))return;
   if(type==='board'){
    if(now-conn.lastBoard>1000){
     conn.lastBoard=now;
@@ -185,7 +193,7 @@ export function createHandlers({config,homes,residents,users,confessions,show,pl
    await confessions(identity,p.admin,data,now,result=>send(socket,'confessions',result));
    return;
   }
-  if(type==='buy'){stockHandlers.buy(conn);return}
+  if(type==='buy'){stockHandlers.buy(conn,data,now);return}
   if(type==='admin'){if(p.admin&&data)admin.handle(conn,data,now);return}
   if((type==='equip'&&data==='compa'||type==='move'&&data?.item==='compa')&&!conn.inventory.bottles)p.item='hand';
   const handler=dispatch[type];

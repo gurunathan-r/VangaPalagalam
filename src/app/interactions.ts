@@ -39,7 +39,7 @@ export interface InteractionsDeps {
   radio: ClubRadio;
   clubMedia: RoomMedia;
   cinemaMedia: RoomMedia;
-  theater: { enter: (on: boolean) => void };
+  theater: { enter: (on: boolean) => void; watching?: boolean };
   paintball: { enter: (on: boolean) => void; available: boolean };
   rail: {
     enter: (id: string) => void;
@@ -241,7 +241,7 @@ export function createInteractions(state: AppState, deps: InteractionsDeps) {
   }
 
   function jump(): void {
-    if (scooter.active) return;
+    if (scooter.active || theater.watching) return;
     if (state.space === 'ride' || rail.active()) return;
     if (!state.entered || avatar.userData.fall || performance.now() - state.jumpStart < 720) {
       return;
@@ -412,7 +412,11 @@ export function createInteractions(state: AppState, deps: InteractionsDeps) {
         state.bites = 7;
         deps.saveBites();
         deps.equip('popcorn');
-        toast('Popcorn equipped · F to eat');
+        toast(
+          document.body.classList.contains('touch-controls')
+            ? 'Popcorn equipped · Tap Eat to snack'
+            : 'Popcorn equipped · F to eat'
+        );
       };
     } else if (seat) {
       text = 'Sit on ' + seat.label;
@@ -518,7 +522,6 @@ export function createInteractions(state: AppState, deps: InteractionsDeps) {
     };
 
     action.onchange = () => {
-      deps.focusWorld();
       const chosen = action.value;
       if (state.space === 'ride' && chosen === 'Sit') {
         action.value = state.actionName;

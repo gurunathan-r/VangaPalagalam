@@ -38,10 +38,11 @@ export function paintballView(scene:T.Scene,send:(data:object)=>void,self:()=>st
  const ballGeometry=new T.SphereGeometry(.075,8,8);
  const splatGeometry=new T.CircleGeometry(.19,12);
  const balls:{mesh:T.Mesh,from:T.Vector3,to:T.Vector3,age:number,duration:number,team:number,hit:boolean}[]=[];
- const marks:{mesh:T.Mesh,life:number,velocity?:T.Vector3}[]=[];
+ const marks:{mesh:T.Mesh,life:number,vx?:number,vy?:number,vz?:number}[]=[];
  const presentSet=new Set<string>();
  const tmpStart=new T.Vector3(),tmpEnd=new T.Vector3(),tmpDir=new T.Vector3();
  const tmpSide=new T.Vector3(),tmpFocus=new T.Vector3(),tmpLocal=new T.Vector3(),tmpLook=new T.Vector3();
+ const controlHint=()=>document.body.classList.contains('touch-controls')?'Tap Fire to shoot · Tap Scope to zoom':'Click or F to shoot · Right-click to scope';
  async function load(){
   const [arena,...models]=await Promise.all(['arena','gun-red','gun-blue'].map(name=>loader.loadAsync('/models/paintball/paintball-'+name+'.glb')));
   world.add(arena.scene);
@@ -88,14 +89,14 @@ export function paintballView(scene:T.Scene,send:(data:object)=>void,self:()=>st
   const wins=[0,0];
   for(const [red,blue] of data.results){if(red!==blue)wins[red>blue?0:1]++}
   hint.textContent=data.phase==='finished'?(wins[0]===wins[1]?'Match tied':(wins[0]>wins[1]?'Red':'Blue')+' wins')+' · Rounds '+wins.join('–'):
-   data.phase==='waiting'?data.roster.length+'/8 players · Both teams must have players ready':'Click or F to shoot · Right-click to scope';
+   data.phase==='waiting'?data.roster.length+'/8 players · Both teams must have players ready':controlHint();
  }
  function shot(data:any){
   if(!active)return;
   if(data.shooterId!==self())flashes.set(data.shooterId,performance.now());
   const to=new T.Vector3(data.toX,data.toY??1.25,data.toZ);
   const from=new T.Vector3(data.x,1.25,data.z);
-  const offset=to.clone().sub(from).normalize().multiplyScalar(Math.min(.36,from.distanceTo(to)/2));
+  const offset=tmpDir.subVectors(to,from).normalize().multiplyScalar(Math.min(.36,from.distanceTo(to)/2));
   from.add(offset);
   const mesh=new T.Mesh(ballGeometry,paintMaterials[data.team]??paintMaterials[0]);
   mesh.position.copy(from);world.add(mesh);
@@ -169,7 +170,7 @@ export function paintballView(scene:T.Scene,send:(data:object)=>void,self:()=>st
    if(inReplay)hint.textContent='Final scoring shot · '+replay.shooter+' tagged '+replay.target;
    else if(inCelebration)hint.textContent=(state.winner===0?'Red':'Blue')+' team wins the match!';
    else if(eliminated(self()))hint.textContent='Eliminated · Spectating until next round';
-   else if(state.phase==='round')hint.textContent='Click or F to shoot · Right-click to scope';
+   else if(state.phase==='round')hint.textContent=controlHint();
    const clock=state.end?' · '+Math.max(0,Math.ceil((localEnd-Date.now())/1000))+'s':'';
    score.textContent=state.round?'Round '+state.round+'/3 · Red '+state.scores[0]+' – '+state.scores[1]+' Blue'+clock+(rtt===undefined?'':' · '+Math.round(rtt)+' ms'):'Three rounds · Red vs Blue';
   }
@@ -189,13 +190,22 @@ export function paintballView(scene:T.Scene,send:(data:object)=>void,self:()=>st
    for(let drop=0;drop<6;drop++){
     const particle=new T.Mesh(ballGeometry,paintMaterials[ball.team]??paintMaterials[0]);
     particle.position.copy(mesh.position);particle.scale.setScalar(.25+Math.random()*.4);world.add(particle);
-    const velocity=tmpDir.clone().multiplyScalar(-.8).add(tmpLook.set(Math.random()-.5,.6+Math.random(),Math.random()-.5));
-    marks.push({mesh:particle,life:.36,velocity});
+    marks.push({
+     mesh:particle,life:.36,
+     vx:-tmpDir.x*.8+(Math.random()-.5),
+     vy:-tmpDir.y*.8+.6+Math.random(),
+     vz:-tmpDir.z*.8+(Math.random()-.5),
+    });
    }
   }
   for(let i=marks.length-1;i>=0;i--){
    const mark=marks[i];mark.life-=dt;
-   if(mark.velocity){mark.velocity.y-=9.8*dt;mark.mesh.position.addScaledVector(mark.velocity,dt)}
+   if(mark.vy!==undefined){
+    mark.vy-=9.8*dt;
+    mark.mesh.position.x+=mark.vx!*dt;
+    mark.mesh.position.y+=mark.vy*dt;
+    mark.mesh.position.z+=mark.vz!*dt;
+   }
    if(mark.life>0&&marks.length<=60)continue;
    mark.mesh.removeFromParent();marks.splice(i,1);
   }

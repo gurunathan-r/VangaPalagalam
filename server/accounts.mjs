@@ -25,7 +25,9 @@ export function accounts(path){
  let busy=0;
  return {
   async login({nick,password,register}={}){
-   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<6||password.length>128||busy>=4)return;
+   const minLength=register===true?8:6;
+   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<minLength||password.length>128)return;
+   if(busy>=4)throw Object.assign(new Error('Sign-in is busy'),{code:'city/auth-busy'});
    if(register===true&&nick.toLowerCase()==='4k4za')return;
    const row=db.prepare('SELECT name,salt,hash FROM users WHERE name=?').get(nick);
    const salt=row?.salt??randomUUID();

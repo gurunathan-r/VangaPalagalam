@@ -5,10 +5,27 @@ export { $ };
 let toastTimer = 0;
 let celebrationTimer = 0;
 
-export function openPanel(id: string, keys?: Set<string>): void {
+export function openPanel(
+  id: string,
+  keys?: Set<string>,
+  clearInput?: () => void
+): void {
+  const prevFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
   document.exitPointerLock?.();
   keys?.clear();
-  $<HTMLDialogElement>(id).showModal();
+  clearInput?.();
+  const dialog = $<HTMLDialogElement>(id);
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (prevFocus?.isConnected && !prevFocus.closest('[hidden],[inert]')) {
+        prevFocus.focus({ preventScroll: true });
+      }
+    },
+    { once: true }
+  );
+  dialog.showModal();
 }
 
 export function toast(msg: string): void {
@@ -106,6 +123,7 @@ export interface HudControlsCallbacks {
   playClick: () => void;
   isScooterSound: () => boolean;
   toggleScooterSound: () => void;
+  isConnected?: () => boolean;
   onBoard: () => void;
   onSignIn: (username: string) => void;
   onMute: (id: string) => void;
@@ -146,14 +164,28 @@ export function bindHudControls(cb: HudControlsCallbacks): void {
   $('power').oninput = () => {
     $('percent').textContent = $('power').value + '%';
   };
-  $('board').onclick = cb.onBoard;
+  $('board').onclick = () => {
+    if (cb.isConnected && !cb.isConnected()) {
+      toast('Connect to the city to view the leaderboard.');
+      return;
+    }
+    cb.onBoard();
+  };
   $('join').onclick = () => location.reload();
   $('signin').onsubmit = (e) => {
     e.preventDefault();
     cb.onSignIn($('username').value);
   };
-  $('mute').onclick = () => {
-    const id = $('people').value;
+  const people = $<HTMLSelectElement>('people');
+  const mute = $<HTMLButtonElement>('mute');
+  const syncMute = () => {
+    mute.disabled = people.options.length === 0 || !people.value;
+  };
+  syncMute();
+  people.addEventListener('change', syncMute);
+  new MutationObserver(syncMute).observe(people, { childList: true });
+  mute.onclick = () => {
+    const id = people.value;
     if (id) cb.onMute(id);
   };
   $('roomchat').addEventListener('toggle', () => {

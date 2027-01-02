@@ -54,7 +54,8 @@ export async function firebaseAccounts(){
  });
  return {
   async login({nick,password,register}={}){
-   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<6||password.length>128)return;
+   const minLength=register===true?8:6;
+   if(typeof nick!=='string'||!/^[a-z0-9_]{3,22}$/i.test(nick)||typeof password!=='string'||password.length<minLength||password.length>128)return;
    if(busy>=4)throw Object.assign(new Error('Sign-in is busy'),{code:'city/auth-busy'});
    const uid=accountId(nick),email=accountEmail(nick);
    if(register===true&&nick.toLowerCase()===adminName)return;

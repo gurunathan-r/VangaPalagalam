@@ -7,7 +7,9 @@ const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jso
 export function createHttpHandler({residents,config}){
  const root=resolve(config.distRoot),rootPrefix=root+sep;
  const handler=(req,res)=>{
-  if(req.url.startsWith('/room-media')||/^\/(music|movies)\//.test(req.url)){
+  let pathname;
+  try{pathname=new URL(req.url,'http://game').pathname}catch{res.writeHead(400).end();return}
+  if(pathname.startsWith('/room-media')||/^\/(music|movies)\//.test(pathname)){
    if(config.frontendOrigin)res.setHeader('Vary','Origin');
    if(config.frontendOrigin&&req.headers.origin===config.frontendOrigin){
     res.setHeader('Access-Control-Allow-Origin',config.frontendOrigin);
@@ -17,10 +19,10 @@ export function createHttpHandler({residents,config}){
      res.writeHead(204).end();return;
     }
    }
-   if(req.url.startsWith('/room-media')){void mediaRequest(req,res,residents);return}
+   if(pathname.startsWith('/room-media')){void mediaRequest(req,res,residents);return}
   }
   if(config.backendOnly){
-   if(req.url==='/'&&(req.method==='GET'||req.method==='HEAD')){
+   if(pathname==='/'&&(req.method==='GET'||req.method==='HEAD')){
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
     res.end(req.method==='GET'?'City server online\n':undefined);
     return;
@@ -28,13 +30,15 @@ export function createHttpHandler({residents,config}){
    res.writeHead(404).end();
    return;
   }
-  let file;try{file=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://game').pathname))}catch{res.writeHead(400).end();return}
+  let file;try{file=resolve(root,'.'+decodeURIComponent(pathname))}catch{res.writeHead(400).end();return}
   if(file===root)file=resolve(root,'index.html');
-  if(!file.startsWith(rootPrefix)||!existsSync(file)||!statSync(file).isFile()){res.writeHead(404).end();return}
+  if(!file.startsWith(rootPrefix)||!existsSync(file)){res.writeHead(404).end();return}
+  const stats=statSync(file);
+  if(!stats.isFile()){res.writeHead(404).end();return}
   res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');
   let range;
   if(['.mp4','.mp3'].includes(extname(file))){
-   const size=statSync(file).size;
+   const size=stats.size;
    res.setHeader('Accept-Ranges','bytes');
    if(req.headers.range){
     const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);

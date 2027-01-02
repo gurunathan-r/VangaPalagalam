@@ -56,6 +56,7 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
   let screen = 'home', users = [], myId = '', call = null, note = '';
   const photos = [];
   const view = el('canvas', 'view'); view.width = 360; view.height = 480;
+  const viewCtx = view.getContext('2d');
   const mark=new Image();
   mark.src='/phone-watermark.png';
   mark.onerror=()=>toast('Watermark failed to load. Please reload before taking photos.');
@@ -76,6 +77,10 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
   }
   const isOpen = () => root.classList.contains('open');
   function render() {
+    if ((call || screen !== 'confessions') && confessions && confessions.parentElement === body) {
+      confessions.hidden = true;
+      document.body.append(confessions);
+    }
     const onHome = !call && screen === 'home';
     body.classList.toggle('ph-launcher', onHome);
     clock.style.visibility = onHome ? 'hidden' : '';
@@ -94,11 +99,14 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
       homeClock.textContent = new Date().toTimeString().slice(0, 5);
       body.append(art, homeClock, apps);
     }
-    if(screen==='confessions'){confessions.hidden=false;body.append(confessions)}
+    if(screen==='confessions'&&confessions){confessions.hidden=false;body.append(confessions)}
     if(screen==='garage'){
       const vehicle=garage();
       const run=action=>{open(false);screen='home';action.run();render()};
-      const controls=el('p',null,'W / S    Accelerate and brake\nA / D    Steer\nSpace    Drift brake\nH          Horn\nE          Get off or ride');
+      const touch=document.body.classList.contains('touch-controls');
+      const controls=el('p',null,touch
+        ?'Joystick   Accelerate and steer\nDrift        Hold while turning\nHorn        Tap Horn button'
+        :'W / S    Accelerate and brake\nA / D    Steer\nSpace    Drift brake\nH          Horn\nE          Get off or ride');
       controls.style.cssText='white-space:pre-line;line-height:2;color:#bad2df';
       body.append(el('div','big','City scooter'),el('button','green',vehicle.label,()=>run(vehicle)));
       if(vehicle.lock)body.append(el('button',null,vehicle.lock.label,()=>run(vehicle.lock)));
@@ -124,16 +132,21 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
       });
       shutter.ariaLabel='Take photo and download';
       row.append(last,shutter,el('button',null,zoom+'×',()=>{zoom=zoom===1?2:1;render()}));
-      body.append(view,el('small',null,'Tap the shutter to download'),row);
+      const touch=document.body.classList.contains('touch-controls');
+      body.append(view,el('small',null,touch?'Tap shutter to save photo':'Tap the shutter to download'),row);
     }
     if (screen === 'gallery') {
       let i = photos.length - 1;
       const img = el('img', 'shot'), row = el('div', 'row');
       const paint = () => { img.src = photos[i]; };
-      row.append(el('button', null, '‹', () => { i = (i + photos.length - 1) % photos.length; paint(); }),
+      const prevBtn = el('button', null, '‹', () => { i = (i + photos.length - 1) % photos.length; paint(); });
+      prevBtn.ariaLabel = 'Previous photo';
+      const nextBtn = el('button', null, '›', () => { i = (i + 1) % photos.length; paint(); });
+      nextBtn.ariaLabel = 'Next photo';
+      row.append(prevBtn,
         el('button', null, 'Save', ()=>download(photos[i])),
         el('button', 'red', 'Delete', () => { photos.splice(i, 1); show(photos.length ? 'gallery' : 'camera'); }),
-        el('button', null, '›', () => { i = (i + 1) % photos.length; paint(); }));
+        nextBtn);
       paint(); body.append(img, row, el('button', null, 'Back to camera', () => show('camera')));
     }
   }
@@ -144,6 +157,7 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
     if(c.live){
       const log=c.log=el('div','private-log'),form=el('form','row'),input=el('input');
       log.setAttribute('role','log');input.maxLength=160;input.placeholder='Private message';input.autocomplete='off';
+      input.ariaLabel='Private message';
       form.append(input,el('button','green','Send'));
       form.onsubmit=e=>{e.preventDefault();if(input.value.trim())send({type:'phone:text',call:c.id,text:input.value});input.value=''};
       body.append(el('small',null,'Private chat · Proximity voice paused'),log,form)
@@ -157,11 +171,20 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
 
   /* ---------- ringing ---------- */
   let audioCtx, ringTimer;
-  const unlock = () => { if(window.AudioContext){audioCtx ||= new AudioContext(); audioCtx.resume()} };
+  const unlock = () => {
+    if (!window.AudioContext) return;
+    if (!audioCtx) {
+      audioCtx = new AudioContext();
+      removeEventListener('pointerdown', unlock);
+    }
+    if (audioCtx.state !== 'running') void audioCtx.resume().catch(() => {});
+  };
   addEventListener('pointerdown', unlock);
+  root.addEventListener('pointerdown', unlock);
   function ring(on) {
     clearInterval(ringTimer);
     if (!on) return;
+    unlock();
     const beep = () => {
       if (audioCtx?.state !== 'running') return;
       for (const at of [0, 0.3]) {
@@ -228,14 +251,15 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
     const pc = c.pc;
     if (data.sdp) {
       await pc.setRemoteDescription(data.sdp);
-      for (const x of c.ice.splice(0)) await pc.addIceCandidate(x);
+      for (const x of c.ice.splice(0)) await pc.addIceCandidate(x).catch(() => {});
       if (data.sdp.type === 'offer') {
         const audio=pc.getTransceivers().find(t=>t.receiver.track.kind==='audio');
         if(c!==call||!audio)return;
         audio.direction='sendrecv';c.sender=audio.sender;void startCallMic(c);
         await pc.setLocalDescription(); send({ type: 'phone:signal', call: c.id, data: { sdp: pc.localDescription } }); }
     } else if (data.candidate) {
-      if (pc.remoteDescription) await pc.addIceCandidate(data.candidate); else c.ice.push(data.candidate);
+      if (pc.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {});
+      else if (c.ice.length < 64) c.ice.push(data.candidate);
     }
   }
   async function handle(m) {
@@ -275,19 +299,31 @@ export function createPhone({garage,renderer,send,iceServers,onToggle,onCall,onC
     // Copy immediately after the game render. DOM overlays are outside this canvas.
     const src=renderer.domElement,w=src.width,h=src.height;
     if(!w||!h)return;
-    frame.width=w;frame.height=h;
+    if (frame.width !== w || frame.height !== h) {
+      frame.width = w;
+      frame.height = h;
+    } else {
+      ctx.clearRect(0, 0, w, h);
+    }
     ctx.drawImage(src,(w-w/zoom)/2,(h-h/zoom)/2,w/zoom,h/zoom,0,0,w,h);
     const width=Math.min(w*.225,h*.42),height=width*mark.naturalHeight/mark.naturalWidth,pad=Math.min(w,h)*.025;
     ctx.shadowColor='#000b';ctx.shadowBlur=width*.04;
     ctx.drawImage(mark,w-width-pad,h-height-pad,width,height);
-    view.width=480;view.height=Math.round(480*h/w);
-    view.getContext('2d').drawImage(frame,0,0,view.width,view.height)
+    const vw = 480, vh = Math.round(480 * h / w);
+    if (view.width !== vw || view.height !== vh) {
+      view.width = vw;
+      view.height = vh;
+    } else {
+      viewCtx.clearRect(0, 0, vw, vh);
+    }
+    viewCtx.drawImage(frame, 0, 0, vw, vh)
   }
   function toggle(){if(enabled())open(!isOpen())}
   addEventListener('keydown',e=>{
     if(e.target.closest?.('input,textarea,select,[contenteditable]')||e.repeat)return;
-    if(e.code==='KeyP'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();toggle()}
-    if(e.key==='Escape'&&isOpen())open(false)
+    const dialogOpen=!!document.querySelector('dialog[open]');
+    if(e.code==='KeyP'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!dialogOpen){e.preventDefault();toggle()}
+    if(e.key==='Escape'&&isOpen()&&!dialogOpen)open(false)
   });
   let signature='';
   render();

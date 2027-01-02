@@ -29,6 +29,7 @@ export function createVoiceController(
         ? 'Turn voice off'
         : 'Enable voice';
     if (mic.textContent !== label) mic.textContent = label;
+    mic.setAttribute('aria-pressed', String(!!voice.stream));
     mic.title = voice.stream
       ? voice.connectedPeers + ' nearby voice connections'
       : 'Enable your microphone for nearby voice chat';

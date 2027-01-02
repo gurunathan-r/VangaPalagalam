@@ -164,7 +164,10 @@ export function cityMap(travel:(id:string)=>void,local:()=>Dot,pause:()=>void,re
  }
  function color(p:Dot){return 'hsl('+Math.round((p.color*137.508)%360)+' 73% 45%)'}
  document.getElementById('open-map')!.onclick=()=>{if(local().space==='hall'&&!isAdmin()){mini.classList.toggle('expanded');return}targets.hidden=!isAdmin();showDestination(isAdmin()&&local().space==='hall'?'hall':'street');pause();dialog.showModal();render()};
- dialog.addEventListener('close',resume);
+ dialog.addEventListener('close',()=>{
+  if(mini.isConnected&&!mini.hidden)mini.focus({preventScroll:true});
+  else resume();
+ });
  dialog.addEventListener('keydown',e=>e.stopPropagation());
  return {update(dots:Dot[]){players=dots;render()},render}
 }

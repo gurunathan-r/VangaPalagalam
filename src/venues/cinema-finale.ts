@@ -71,7 +71,7 @@ export function cinemaFinale(scene:T.Scene){
     dummy.scale.setScalar(size);dummy.updateMatrix();confetti.setMatrixAt(n++,dummy.matrix)
    }
   }
-  confetti.count=n;confetti.instanceMatrix.needsUpdate=true;
+  if(confetti.visible){confetti.count=n;confetti.instanceMatrix.needsUpdate=true}
   return pulse
  }
  return {clear,update}

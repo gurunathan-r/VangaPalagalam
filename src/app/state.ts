@@ -48,6 +48,9 @@ export interface AppState {
   lastShot: number;
   baskets: number;
   connected: boolean;
+  reconnecting: boolean;
+  resumeToken: string;
+  contextLost: boolean;
   self: string;
   calling: boolean;
   resumeProximity: boolean;
@@ -124,6 +127,9 @@ export function createAppState(): AppState {
     lastShot: -Infinity,
     baskets: 0,
     connected: false,
+    reconnecting: false,
+    resumeToken: '',
+    contextLost: false,
     self: '',
     calling: false,
     resumeProximity: false,

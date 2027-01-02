@@ -21,7 +21,11 @@ export function stock({residents,users}){
   });
   stockWrites.set(name,write);
  }
- function buy(conn){
+ function buy(conn,data,now=Date.now()){
+  const {p,socket}=conn;
+  if(p.space!=='street'||Math.hypot(p.x-64,p.z-21.65)>4.5)return send(socket,'notice','Buy Compa at the Market Square stall.');
+  if(now-(conn.lastBuy??0)<700)return;
+  conn.lastBuy=now;
   changeStock(conn,'buy');
  }
  function buyCoffee(conn,data,now){
@@ -46,9 +50,11 @@ export function stock({residents,users}){
  }
  function compaDrink(conn,data,now){
   const {id,p}=conn;
-  if(p.item!=='compa')return;
+  if(p.item!=='compa'||now-(conn.lastCompa??0)<1300)return;
+  conn.lastCompa=now;
   changeStock(conn,'sip',changed=>{
    if(!changed)return;
+   if(!conn.inventory.bottles&&p.item==='compa')p.item='hand';
    for(const other of residents.values())if(other.p.id!==id&&other.p.space===p.space)send(other.socket,'compaDrink',{id,space:p.space,item:5});
   });
  }

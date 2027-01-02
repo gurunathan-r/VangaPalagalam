@@ -21,6 +21,8 @@ export class ClubRadio{
   seconds:5084.112
  }];
  private soloTracks:Track[]=[];
+ private soloUrls:string[]=[];
+ private lastTrackText='';
  private player=new Audio();
  private yt=__DISABLE_CONCERT_YOUTUBE__?null:new ConcertYouTube(()=>{this.ytFailed=true;this.sync(true)});
  private ytActive=false;
@@ -42,7 +44,11 @@ export class ClubRadio{
    }else{
     this.mix.pulse=0;bins.fill(0)
    }
-   const distance=Math.min(...this.stacks.map(s=>Math.hypot(x-s.x,z-s.z)));
+   let distance=Infinity;
+   for(let i=0;i<this.stacks.length;i++){
+    const s=this.stacks[i],d=Math.hypot(x-s.x,z-s.z);
+    if(d<distance)distance=d
+   }
    this.yt.setVolume(.6/(1+Math.pow(distance/23,1.85)));
    return
   }
@@ -86,7 +92,9 @@ export class ClubRadio{
    }
    const additions=await Promise.all(Array.from(picker.files||[]).map(async file=>{
     const url=URL.createObjectURL(file),track=await readTrack(file.name.replace(/\.[^.]+$/,''),url);
-    if(!track)URL.revokeObjectURL(url);return track
+    if(!track)URL.revokeObjectURL(url);
+    else this.soloUrls.push(url);
+    return track
    }));
    this.soloTracks.push(...additions.filter((t):t is Track=>!!t));picker.value='';this.sync(true)
   };
@@ -113,6 +121,16 @@ export class ClubRadio{
   document.querySelector<HTMLInputElement>('#songs')!.multiple=!this.shared.state;
   this.sync(true)
  }
+ private setTrackText(status:HTMLElement,text:string){
+  if(this.lastTrackText!==text){this.lastTrackText=text;status.textContent=text}
+ }
+ dispose(){
+  clearInterval(this.timer);
+  this.player.pause();
+  for(const url of this.soloUrls)URL.revokeObjectURL(url);
+  this.soloUrls.length=0;
+  this.soloTracks.length=0;
+ }
  private sync(force:boolean){
   if(!this.active||!(this.venue==='club'?this.clubOn:this.stageOn)){
    this.player.pause();
@@ -136,7 +154,7 @@ export class ClubRadio{
    this.player.pause();
    if(this.current){this.player.removeAttribute('src');this.player.load();this.current=''}
    if(state)this.shared.timeline(0,0);
-   status.textContent='Choose an audio file to start playback.';
+   this.setTrackText(status,'Choose an audio file to start playback.');
    return
   }
   let offset=sharedTrack
@@ -150,8 +168,9 @@ export class ClubRadio{
   if(this.player.readyState){
    if(Math.abs(this.player.currentTime-offset)>.12)this.mix.resetCues();
    this.player.currentTime=offset;
-  }else this.player.onloadedmetadata=()=>this.sync(true);status.textContent=track.title;
+  }else this.player.onloadedmetadata=()=>this.sync(true);
+  this.setTrackText(status,track.title);
   if(state&&!state.playing){this.player.pause();return}
-  void this.player.play().catch(()=>{if(this.active&&this.current===track.url)status.textContent='Playback paused. Use the music toggle to resume.'})
+  void this.player.play().catch(()=>{if(this.active&&this.current===track.url)this.setTrackText(status,'Playback paused. Use the music toggle to resume.')})
  }
 }

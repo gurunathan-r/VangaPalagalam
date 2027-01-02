@@ -33,9 +33,19 @@ export function createImposterAnimator(roomGltf, capacity = 10) {
     frame:shots.frame,
     addPlayer(seat, gltf) {
       root.getObjectByName(`PlayerAnchor_${seat}`).add(gltf.scene);
-      players.set(seat, { gltf, mixer: new THREE.AnimationMixer(gltf.scene), pose: '' }); pose(seat, 'SitIdle');
+      players.set(seat, { gltf, mixer: gltf.play ? null : new THREE.AnimationMixer(gltf.scene), pose: '' }); pose(seat, 'SitIdle');
     },
-    removePlayer(seat) { talking.delete(seat); players.get(seat)?.gltf.scene.removeFromParent(); players.get(seat)?.gltf.dispose?.(); players.delete(seat); },
+    removePlayer(seat) {
+      talking.delete(seat);
+      const p = players.get(seat);
+      if (p) {
+        p.mixer?.stopAllAction();
+        p.mixer?.uncacheRoot(p.gltf.scene);
+        p.gltf.scene.removeFromParent();
+        p.gltf.dispose?.();
+        players.delete(seat);
+      }
+    },
     talk(seat) { shots.talk(seat);talking.set(seat, 2.5); },                       // call from onChat
     voteGesture(seat) { pose(seat, 'SitVote', false); },
     apply({ state, secondsLeft }) {                                // call from onUpdate
